@@ -330,16 +330,19 @@ namespace PWRuLauncher
                 await RunInstallAsync(c == Component.Voice, c == Component.Text);
                 return;
             }
+            bool introLeft;
             try
             {
                 if (c == Component.Voice) await _installer.RemoveVoiceAsync(); else await _installer.RemoveTextAsync();
                 await EnsureIntroAsync();
+                introLeft = _installer.Inspect().IntroInstalled;
             }
             catch (Exception ex) { ComponentsHint = ex.Message; return; }
             Refresh(keepToggles: true);
+            // интро стоит, пока включён хоть один компонент (EnsureIntroAsync); «интро возвращено» — только когда его правда сняли
             ComponentsHint = c == Component.Voice
-                ? "Озвучка удалена, в игре оригинальные голоса."
-                : "Субтитры и интерфейс удалены, интро возвращено.";
+                ? (introLeft ? "Озвучка удалена, в игре оригинальные голоса." : "Озвучка удалена, в игре оригинальные голоса и интро.")
+                : (introLeft ? "Субтитры и интерфейс удалены. Интро уйдёт вместе с озвучкой." : "Субтитры и интерфейс удалены, интро возвращено.");
         }
 
         private void OnPathEdited(string value)
@@ -404,7 +407,7 @@ namespace PWRuLauncher
                     Phase = Phase.Ready; _voiceOn = true; _textOn = true; AboutOpen = true;
                     UpdateStatus = "У вас последняя версия (" + Updates.CurrentVersion + ").";
                     SetUninstallStage(1);
-                    UninstallStatus = "Уберёт из игры озвучку, субтитры, UE4SS и интро VGS — игра станет как из Steam. Потом удалит логи и сам лаунчер.";
+                    UninstallStatus = "Уберёт озвучку, субтитры, UE4SS и интро VGS — игра станет как из Steam. Потом удалит лаунчер, журнал установки оставит.";
                     break;
                 default:
                     Phase = Phase.Install; _voiceOn = true; _textOn = true; ComponentsOpen = true;
@@ -524,8 +527,8 @@ namespace PWRuLauncher
             {
                 SetUninstallStage(1);
                 UninstallStatus = remover != null
-                    ? "Уберёт из игры озвучку, субтитры, UE4SS и интро VGS — игра станет как из Steam. Потом удалит логи и сам лаунчер."
-                    : "Папка игры не указана: перевод в игре останется. Удалятся только лаунчер и его логи.";
+                    ? "Уберёт озвучку, субтитры, UE4SS и интро VGS — игра станет как из Steam. Потом удалит лаунчер, журнал установки оставит."
+                    : "Папка игры не указана: перевод в игре останется. Удалится только лаунчер, журнал установки останется.";
                 return;
             }
             if (_demo) { SetUninstallStage(0); UninstallStatus = "Режим показа: ничего не удалено."; return; }
