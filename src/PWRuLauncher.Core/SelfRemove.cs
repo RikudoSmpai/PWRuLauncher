@@ -7,13 +7,19 @@ namespace PWRuLauncher.Core
     /// <summary>
     /// «Удалить всё», последний шаг: сам лаунчер. Работающий exe и его native-библиотеки удалить нельзя,
     /// поэтому скрытый cmd ждёт выхода процесса (до ~30 с, попытка раз в секунду) и удаляет exe, его
-    /// .old от обновления, логи рядом с ним и %LOCALAPPDATA%\PWRuLauncher (native-библиотеки, install.log,
-    /// скачанные обновления). Ничего больше: удаляются только эти имена.
+    /// .old от обновления, логи рядом с ним, а в %LOCALAPPDATA%\PWRuLauncher — native-библиотеки и скачанные
+    /// обновления. Ничего больше: удаляются только эти имена.
+    /// install.log (и install.prev.log) остаётся: по нему разбирают жалобу «после удаления игра не запускается» —
+    /// что ставили, что сняли и чем кончилось. Раньше лог уходил вместе с лаунчером, и разбирать было нечего
+    /// (жалоба 03.12.2026, решение Димы 04.12).
     /// </summary>
     public static class SelfRemove
     {
         public static string DataDir =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PWRuLauncher");
+
+        /// <summary>Папки внутри <see cref="DataDir"/>, которые удаляются; остальное (журнал установки) остаётся.</summary>
+        public static readonly string[] DataSubdirs = { "native", "update" };
 
         /// <summary>Файлы рядом с exe, которые удаляются вместе с ним.</summary>
         public static string[] Files(string exePath)
@@ -38,10 +44,11 @@ namespace PWRuLauncher.Core
             if (dataDir.IndexOf('%') >= 0 || dataDir.IndexOf('"') >= 0) return null;
             string Q(string p) => "\"" + p + "\"";
             var del = "del /f /q " + string.Join(" ", Array.ConvertAll(files, Q)) + " >nul 2>&1";
-            var rd = "rmdir /s /q " + Q(dataDir) + " >nul 2>&1";
+            var subdirs = Array.ConvertAll(DataSubdirs, d => Path.Combine(dataDir, d));
+            var rd = string.Join(" & ", Array.ConvertAll(subdirs, d => "rmdir /s /q " + Q(d) + " >nul 2>&1"));
+            var done = "if not exist " + Q(exePath) + string.Concat(Array.ConvertAll(subdirs, d => " if not exist " + Q(d)));
             // в cmd /c (не в .bat) переменная цикла пишется одним %; exit — выход из cmd, как только всё удалено
-            return "for /l %i in (1,1,30) do @(ping -n 2 127.0.0.1 >nul & " + del + " & " + rd +
-                   " & if not exist " + Q(exePath) + " if not exist " + Q(dataDir) + " exit)";
+            return "for /l %i in (1,1,30) do @(ping -n 2 127.0.0.1 >nul & " + del + " & " + rd + " & " + done + " exit)";
         }
 
         /// <summary>Запускает удаление; вызывающий сразу после этого закрывается. false — не запущено.</summary>
