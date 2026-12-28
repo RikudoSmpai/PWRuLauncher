@@ -33,7 +33,7 @@ namespace PWRuLauncher
                 }
             }
             if ((demo != null || shot != null) && releasesUrl == null) autoCheck = false;   // показ/скриншот — без сети, если не задан свой источник
-            _vm = new MainViewModel(Program.Exe, payload, releasesUrl, autoCheck, game);
+            _vm = new MainViewModel(Program.Exe, payload, releasesUrl, autoCheck, game, Program.KeepDisk);
             if (demo != null) _vm.ApplyDemo(demo);
             _vm.RequestClose += () => Avalonia.Threading.Dispatcher.UIThread.Post(Close);
             DataContext = _vm;

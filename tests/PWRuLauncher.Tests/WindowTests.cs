@@ -208,6 +208,78 @@ namespace PWRuLauncher.Tests
             await run;
         }
 
+        /// <summary>Порядок: ключ --game, запомненная папка, автопоиск. Запоминается только выбор человека.</summary>
+        [Fact]
+        public async Task GameFolder_RememberedOnlyWhenChosenByHand()
+        {
+            var file = Path.Combine(AppData.Root, GameMemory.FileName);
+            GameInstall auto = Game(), hand = Game(), key = Game();
+            var bundle = BundleFile();
+            async Task<MainViewModel> Start(string? game = null) { var vm = new MainViewModel("нет.exe", bundle, null, false, game); await Idle(vm); return vm; }
+            string Log() => File.ReadAllText(InstallLog.Path);
+            File.Delete(file);
+            GameMemory.AutoDetect = _ => auto;
+            try
+            {
+                Assert.Equal(auto.Root, (await Start()).GamePath);
+                Assert.Equal(key.Root, (await Start(key.Root)).GamePath);
+                Assert.Contains("папка игры (автопоиск): " + auto.Root, Log());
+                Assert.Contains("папка игры (ключ --game): " + key.Root, Log());
+                Assert.False(File.Exists(file));                                  // сам нашёл — не запомнил
+
+                var vm = await Start();
+                vm.GamePath = Path.Combine(Path.GetDirectoryName(hand.Root)!, "нет такой");
+                Assert.True(vm.IsError && !File.Exists(file));
+                vm.SetPathFromPicker(hand.PaksDir);                               // любая папка внутри игры
+                Assert.True(vm.IsInstall);
+                Assert.Equal(hand.Root, File.ReadAllText(file));
+
+                vm = await Start();
+                Assert.Equal(hand.Root, vm.GamePath);
+                Assert.Contains("папка игры (запомненная): " + hand.Root, Log());
+                Assert.Equal(key.Root, (await Start(key.Root)).GamePath);
+                Assert.Equal(hand.Root, File.ReadAllText(file));
+
+                File.Move(hand.ShippingExe, hand.ShippingExe + ".нет");           // игру унесли: ищем сами, но помним
+                Assert.Equal(auto.Root, (await Start()).GamePath);
+                File.Move(hand.ShippingExe + ".нет", hand.ShippingExe);
+                Assert.Equal(hand.Root, (await Start()).GamePath);
+                File.WriteAllText(file, "\0?*мусор");
+                Assert.Equal(auto.Root, (await Start()).GamePath);
+            }
+            finally { GameMemory.AutoDetect = _ => null; File.Delete(file); }
+        }
+
+        /// <summary>Диск спит: окно уже открыто и говорит, чем занято. Папка, указанная за это время, главнее найденной.</summary>
+        [Fact]
+        public async Task SlowSearch_WindowIsAlive()
+        {
+            GameInstall auto = Game(), hand = Game();
+            var awake = new ManualResetEventSlim();
+            GameMemory.AutoDetect = _ => { awake.Wait(); return auto; };
+            var was = MainViewModel.SearchWaitMs; MainViewModel.SearchWaitMs = 50;
+            try
+            {
+                var vm = new MainViewModel("нет.exe", BundleFile(), null, false);
+                var other = new MainViewModel("нет.exe", BundleFile(), null, false);
+                Assert.True(vm.IsSearching && vm.IsBusy && vm.MayClose() && vm.PathEnabled && vm.BrowseEnabled);
+                vm.GamePath = "недописанный путь";                                // поиску не мешает
+                Assert.False(vm.PrimaryEnabled || vm.TogglesEnabled || vm.UpdateActionEnabled || vm.UninstallEnabled || vm.ComponentsVisible);
+                other.GamePath = hand.Root;
+                Assert.True(other.IsInstall);
+                awake.Set();
+                await Idle(vm);
+                Assert.Equal((true, auto.Root), (vm.IsInstall, vm.GamePath));
+                await Task.Delay(300);
+                Assert.Equal(hand.Root, other.GamePath);
+            }
+            finally
+            {
+                awake.Set(); MainViewModel.SearchWaitMs = was;
+                GameMemory.AutoDetect = _ => null; File.Delete(Path.Combine(AppData.Root, GameMemory.FileName));
+            }
+        }
+
         [Fact]
         public async Task Play_StartsGame_ErrorIsVisible()
         {

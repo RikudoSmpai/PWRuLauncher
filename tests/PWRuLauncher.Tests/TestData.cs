@@ -16,8 +16,10 @@ namespace PWRuLauncher.Tests
         internal static void Init()
         {
             AppData.Root = Path.Combine(TestDir.New(), "appdata");
+            Directory.CreateDirectory(AppData.Root);
             BusyFile.WaitMs = BusyMs;                                             // тесты с занятым файлом не ждут настоящие 12 секунд
             SafeFile.Durable = false;
+            GameMemory.AutoDetect = _ => null;                                     // ни дисков, ни реестра
             GameLauncher.Run = what => throw new InvalidOperationException("тест запускает " + what.FileName);
             Installer.GameRunning = () => false;                                  // настоящая игра может быть запущена, тестам всё равно
         }

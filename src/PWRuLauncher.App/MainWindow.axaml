@@ -380,7 +380,7 @@
 
           <Grid Height="72">
             <!-- УСТАНОВИТЬ / ИГРАТЬ -->
-            <Border IsVisible="{Binding !IsInstalling}" CornerRadius="5" BoxShadow="0 0 24 0 #1f36bed5">
+            <Border IsVisible="{Binding !IsBusy}" CornerRadius="5" BoxShadow="0 0 24 0 #1f36bed5">
               <Button Classes="primary" IsVisible="{Binding !IsError}" IsEnabled="{Binding PrimaryEnabled}" Click="Primary_Click">
                 <Grid>
                   <TextBlock Text="{Binding PrimaryLabel}" FontSize="17" FontWeight="Bold" LetterSpacing="2.5"
@@ -388,7 +388,7 @@
                 </Grid>
               </Button>
             </Border>
-            <Rectangle Height="1" VerticalAlignment="Top" Margin="55,0" IsVisible="{Binding !IsInstalling}" IsHitTestVisible="False">
+            <Rectangle Height="1" VerticalAlignment="Top" Margin="55,0" IsVisible="{Binding !IsBusy}" IsHitTestVisible="False">
               <Rectangle.Fill>
                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
                   <GradientStop Color="#00c2f7ff" Offset="0"/>
@@ -407,7 +407,7 @@
             </Viewbox>
 
             <!-- РАСПАКОВКА -->
-            <Border IsVisible="{Binding IsInstalling}" CornerRadius="5" BorderThickness="1" BorderBrush="#5095a5"
+            <Border IsVisible="{Binding IsBusy}" CornerRadius="5" BorderThickness="1" BorderBrush="#5095a5"
                     BoxShadow="0 0 22 0 #1536bed5" ClipToBounds="True">
               <Border.Background>
                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
@@ -430,7 +430,7 @@
                     <TextBlock Text="{Binding ProgressStatus}" FontSize="13" FontWeight="SemiBold" Foreground="#d2e8ee" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding ProgressSource}" FontSize="10" LetterSpacing="0.25" Foreground="#93b7c3"/>
                   </StackPanel>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" IsVisible="{Binding !IsSearching}">
                     <TextBlock Text="{Binding ProgressPercent}" FontFamily="{StaticResource Mono}" FontSize="24" Foreground="#d0f4fb" LetterSpacing="-1.4"/>
                     <TextBlock Text="%" FontSize="12" Foreground="#93c9d3" VerticalAlignment="Bottom" Margin="3,0,0,3"/>
                   </StackPanel>

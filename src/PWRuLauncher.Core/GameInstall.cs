@@ -95,7 +95,9 @@ namespace PWRuLauncher.Core
             try { drives = DriveInfo.GetDrives(); } catch { yield break; }
             foreach (var d in drives)
             {
-                if (d.DriveType != DriveType.Fixed) continue;
+                bool ready;
+                try { ready = d.DriveType == DriveType.Fixed && d.IsReady; } catch { ready = false; }
+                if (!ready) continue;
                 foreach (var t in tails) yield return Path.Combine(d.RootDirectory.FullName, t);
             }
         }

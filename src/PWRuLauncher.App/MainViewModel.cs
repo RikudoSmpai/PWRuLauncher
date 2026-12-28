@@ -9,7 +9,7 @@ using PWRuLauncher.Core;
 
 namespace PWRuLauncher
 {
-    public enum Phase { Install, Installing, Ready, Update, Error }
+    public enum Phase { Searching, Install, Installing, Ready, Update, Error }
 
     /// <summary>Состояние окна: Установить → Распаковка → Играть, Обновить, и Ошибка (игра не найдена).</summary>
     public sealed partial class MainViewModel : INotifyPropertyChanged
@@ -28,7 +28,8 @@ namespace PWRuLauncher
         /// <summary>Окно просит закрыться (после подмены exe на новую версию).</summary>
         public event Action? RequestClose;
 
-        public MainViewModel(string exePath, string? payloadOverride, string? releasesUrl = null, bool autoCheckUpdates = true, string? gameOverride = null)
+        public MainViewModel(string exePath, string? payloadOverride, string? releasesUrl = null, bool autoCheckUpdates = true, string? gameOverride = null,
+                             bool keepDisk = false)
         {
             _exePath = exePath;
             _releasesUrl = releasesUrl;
@@ -39,16 +40,48 @@ namespace PWRuLauncher
             Version = _payload != null ? "v" + _payload.Manifest.Version : "dev";
             UpdateStatus = "Версия " + Updates.CurrentVersion + ". Обновления не проверялись.";
             if (autoCheckUpdates) _ = CheckUpdatesAsync(silent: true);
-            _game = gameOverride != null ? GameInstall.FromAnyPath(gameOverride) : GameLocator.AutoDetect(exeDir);
-            GamePath = _game?.Root ?? "";
-            PathValid = _game != null;
-            if (_game == null)
+            _ = FindGameAsync(gameOverride, exeDir, keepDisk);
+        }
+
+        /// <summary>Поиск игры ходит по всем дискам, а спящий диск раскручивается секундами. Поэтому он в фоне: обычно успевает
+        /// раньше, чем появится окно, а не успел — окно открыто и говорит «Ищу игру…». Путь, указанный за это время руками, главнее.</summary>
+        private async Task FindGameAsync(string? key, string? exeDir, bool keepDisk)
+        {
+            var find = Task.Run(() =>
+            {
+                try
+                {
+                    var g = GameMemory.Find(key, exeDir);
+                    if (g == null || _payload == null) return g;
+                    var inst = new Installer(_payload, g);
+                    if (!keepDisk) inst.CleanupAtStart();
+                    inst.Inspect();                                               // диск проснулся здесь, а не в потоке окна
+                    return g;
+                }
+                catch (Exception ex) { InstallLog.Write("поиск игры: " + ex.Message); return null; }
+            });
+            if (!find.Wait(SearchWaitMs))
+            {
+                ProgressStatus = "Ищу игру…"; ProgressSource = "Диски этого компьютера"; ProgressFraction = 0;
+                Phase = Phase.Searching;
+            }
+            var game = await find;
+            if (_pathTouched || _demo) return;
+            _game = game;
+            _gamePath = game?.Root ?? ""; Raise(nameof(GamePath));                // мимо OnPathEdited: запоминаем только выбор человека
+            PathValid = game != null;
+            if (game != null) PathHint = GameHint(game);
+            else
             {
                 PathOpen = true;                 // автопоиск не сработал: путь открыт сразу (шов из хэндоффа)
                 PathHint = "Автопоиск не нашёл игру. Укажите папку игры.";
             }
             Refresh();
         }
+
+        /// <summary>Сколько ждать поиск до появления окна.</summary>
+        internal static int SearchWaitMs = 400;
+        private bool _pathTouched;
 
         // ------------------------------------------------------------------ свойства окна
         public string Version { get; }
@@ -58,7 +91,8 @@ namespace PWRuLauncher
         public bool IsInstall => Phase == Phase.Install;
         public bool IsInstalling => Phase == Phase.Installing;
         /// <summary>Полоса вместо кнопки.</summary>
-        public bool IsBusy => IsInstalling;
+        public bool IsBusy => IsInstalling || IsSearching;
+        public bool IsSearching => Phase == Phase.Searching;
         public bool IsReady => Phase == Phase.Ready;
         public bool IsUpdate => Phase == Phase.Update;
         public bool IsError => Phase == Phase.Error;
@@ -67,7 +101,7 @@ namespace PWRuLauncher
         public bool PlayMode => IsReady || (IsInstall && NothingSelected);
         public bool PrimaryEnabled => IsInstall || IsReady || IsUpdate;
         public string PrimaryLabel => PlayMode ? "ИГРАТЬ" : IsUpdate ? "ОБНОВИТЬ" : "УСТАНОВИТЬ";
-        public bool ShowPlayIcon => PlayMode && !IsError && !IsInstalling;
+        public bool ShowPlayIcon => PlayMode && !IsError && !IsBusy;
         public bool ShowInstallIcon => (IsInstall && !NothingSelected) || IsUpdate;
 
         // «О программе» и обновления с GitHub
@@ -89,7 +123,7 @@ namespace PWRuLauncher
         private string _updateActionLabel = "Проверить обновления";
         public string UpdateActionLabel { get => _updateActionLabel; private set => Set(ref _updateActionLabel, value); }
         private bool _updateBusy;
-        public bool UpdateActionEnabled => !_updateBusy && !IsInstalling;
+        public bool UpdateActionEnabled => !_updateBusy && !IsBusy;
         /// <summary>Тихая точка на кнопке «i»: нашли новую версию при старте, в основном окне ни строки.</summary>
         private bool _updateDot;
         public bool UpdateDot { get => _updateDot; private set => Set(ref _updateDot, value); }
@@ -100,7 +134,7 @@ namespace PWRuLauncher
         private string _uninstallStatus = "";
         public string UninstallStatus { get => _uninstallStatus; private set => Set(ref _uninstallStatus, value); }
         public string UninstallLabel => _uninstallStage == 1 ? "Да, удалить всё" : _uninstallStage == 2 ? "Удаляю…" : "Удалить всё";
-        public bool UninstallEnabled => _uninstallStage != 2 && !IsInstalling;
+        public bool UninstallEnabled => _uninstallStage != 2 && !IsBusy;
         private string _progressSource = "Копирование с диска";
         public string ProgressSource { get => _progressSource; private set => Set(ref _progressSource, value); }
 
@@ -142,7 +176,7 @@ namespace PWRuLauncher
         /// <summary>Заметная строка под кнопкой: что не вышло и что делать. Пока она видна, компоненты свёрнуты — места на всё нет.</summary>
         public string Note { get => _note; private set { if (Set(ref _note, value)) { Raise(nameof(NoteVisible)); Raise(nameof(ComponentsVisible)); } } }
         public bool NoteVisible => Note.Length > 0 && !IsError;
-        public bool ComponentsVisible => !IsError && !NoteVisible;
+        public bool ComponentsVisible => !IsError && !IsSearching && !NoteVisible;
         public void DismissNote() => Note = "";
 
         private bool _componentsOpen;
@@ -360,13 +394,17 @@ namespace PWRuLauncher
                 if (_game != null) { _game = null; Refresh(); }
                 return;
             }
-            PathHint = g.IsSteamCopy ? "Steam-копия: игра запустится через Steam." : "Папка игры найдена.";
+            PathHint = GameHint(g);
+            _pathTouched = true;
+            if (!_demo) GameMemory.Save(g);
             if (_game == null || !string.Equals(_game.Root, g.Root, StringComparison.OrdinalIgnoreCase))
             {
                 _game = g;
                 Refresh();
             }
         }
+
+        private static string GameHint(GameInstall g) => g.IsSteamCopy ? "Steam-копия: игра запустится через Steam." : "Папка игры найдена.";
 
         public void SetPathFromPicker(string folder) => GamePath = folder;
 
@@ -394,6 +432,10 @@ namespace PWRuLauncher
                     WriteBegins(WritingText, WritingStuckText);
                     if (demo == "closing-stuck") StuckAfter = TimeSpan.Zero;
                     ProgressStatus = "Распаковываю озвучку…"; ProgressFraction = 0.67;
+                    break;
+                case "searching":
+                    ProgressStatus = "Ищу игру…"; ProgressSource = "Диски этого компьютера"; ProgressFraction = 0;
+                    Phase = Phase.Searching;
                     break;
                 case "removing":
                     Phase = Phase.Installing; _voiceOn = false; _textOn = true;
@@ -468,7 +510,7 @@ namespace PWRuLauncher
         // ------------------------------------------------------------------ INotifyPropertyChanged
         private void RaisePhaseFlags()
         {
-            foreach (var n in new[] { nameof(IsInstall), nameof(IsInstalling), nameof(IsReady), nameof(IsUpdate), nameof(IsError),
+            foreach (var n in new[] { nameof(IsInstall), nameof(IsBusy), nameof(IsSearching), nameof(IsInstalling), nameof(IsReady), nameof(IsUpdate), nameof(IsError),
                                       nameof(PrimaryEnabled), nameof(PrimaryLabel), nameof(TogglesEnabled),
                                       nameof(StatusesVisible), nameof(BrowseEnabled), nameof(PathEnabled), nameof(UpdateActionEnabled), nameof(UninstallEnabled),
                                       nameof(NothingSelected), nameof(PlayMode), nameof(ShowPlayIcon), nameof(ShowInstallIcon),
@@ -520,7 +562,7 @@ namespace PWRuLauncher
                 await CheckUpdatesAsync(silent: false);
                 return;
             }
-            if (IsInstalling || _updateBusy) return;
+            if (IsBusy || _updateBusy) return;
             _updateBusy = true; Raise(nameof(UpdateActionEnabled));
             var prevPhase = Phase;
             Note = "";
@@ -566,7 +608,7 @@ namespace PWRuLauncher
         /// <summary>Кнопка «Удалить всё»: первый клик — что будет удалено, второй — снять перевод, удалить лаунчер и закрыться.</summary>
         public async Task UninstallAsync()
         {
-            if (_uninstallStage == 2 || IsInstalling) return;
+            if (_uninstallStage == 2 || IsBusy) return;
             var remover = _installer ?? (_game != null ? Installer.ForRemoval(_game) : null);
             if (_uninstallStage == 0)
             {
