@@ -347,6 +347,55 @@ namespace PWRuLauncher.Tests
             Assert.Equal(clean, Files(g));
         }
 
+        /// <summary>Первое окно посреди записи, второе жмёт свои кнопки: понятный отказ, и уборка второго окна первому не мешает.</summary>
+        [Fact]
+        public void TwoLaunchers_SecondIsRefused()
+        {
+            var g = Game();
+            using Payload b1 = Bundle(1), b2 = Bundle(2);
+            Installer(b1, g).Install(true, true);
+            var one = Installer(b2, g);
+            int asked = 0;
+            one.Step = _ =>
+            {
+                if (++asked % 5 != 1) return;
+                var before = Files(g);
+                var two = Installer(b1, g);
+                foreach (var act in new Action[] { () => two.Install(true, true), () => two.Remove(true, false), () => two.RemoveAll() })
+                {
+                    // отдельный поток: свой замок внутри своего же потока открыт
+                    Exception? refused = null;
+                    var press = new Thread(() => refused = Record.Exception(act));
+                    press.Start(); press.Join();
+                    Assert.Equal(GameLock.BusyText, refused?.Message);
+                }
+                string? play = null;
+                var t = new Thread(() => { two.CleanupAtStart(); try { GameLauncher.Launch(g); } catch (Exception ex) { play = ex.Message; } });
+                t.Start(); t.Join();
+                Assert.Equal(GameLock.BusyText, play);                            // «Играть» посреди чужой записи тоже нельзя
+                Assert.Equal(before, Files(g));
+            };
+            one.Install(true, true);
+            Assert.True(asked > 5);
+            Assert.Equal(Expected(2, true, true), Files(g));
+            Installer(b1, g).Install(true, true);                                 // первое закончило — путь свободен
+        }
+
+        /// <summary>Пишет окно от администратора: обычному окну его замок даже открыть нельзя.</summary>
+        [Fact]
+        public void LockOfAdminWindow_SameClearText()
+        {
+            var g = Game(); var clean = Files(g);
+            using var b = Bundle();
+            var rights = new System.Security.AccessControl.MutexSecurity();
+            rights.SetSecurityDescriptorSddlForm("D:P(A;;GA;;;SY)");              // только система
+            using var admin = new Mutex(false, GameLock.Name(g.Root), out _, rights);
+            Assert.Throws<UnauthorizedAccessException>(() => new Mutex(false, GameLock.Name(g.Root)));
+            foreach (var act in new Action[] { () => Installer(b, g).Install(true, true), () => Installer(b, g).RemoveAll() })
+                Assert.Equal(GameLock.BusyText, Assert.Throws<IOException>(act).Message);
+            Assert.Equal(clean, Files(g));
+        }
+
         [Fact]
         public void AntivirusTakesFile_RefusedBeforeSwap()
         {

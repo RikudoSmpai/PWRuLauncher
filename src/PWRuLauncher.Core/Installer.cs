@@ -161,14 +161,14 @@ namespace PWRuLauncher.Core
         /// Игра запущена или пишет другое окно — не мешаем, уберём в другой раз.</summary>
         public void CleanupAtStart()
         {
-            try { if (!GameRunning()) CleanLeftovers(); }
+            try { if (!GameRunning()) GameLock.Try(_game.Root, CleanLeftovers); }
             catch (Exception ex) { InstallLog.Write("обрывки прошлой записи не убраны: " + ex.Message); }
         }
 
         private Task WriteAsync(Action write) => Task.Run(() =>
         {
             EnsureGameClosed();
-            try { write(); }
+            try { GameLock.Run(_game.Root, write); }
             catch (UnauthorizedAccessException ex)
             {
                 InstallLog.Write("нет доступа: " + ex.Message);
@@ -653,6 +653,12 @@ namespace PWRuLauncher.Core
     public static class GameLauncher
     {
         public static void Launch(GameInstall game)
+        {
+            // другое окно лаунчера меняет файлы: игра увидела бы половину
+            if (!GameLock.Try(game.Root, () => Start(game))) throw new IOException(GameLock.BusyText);
+        }
+
+        private static void Start(GameInstall game)
         {
             if (game.IsSteamCopy)
             {
