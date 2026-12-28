@@ -81,6 +81,7 @@ namespace PWRuLauncher
             PWRuLauncher.Core.SelfUpdate.ReportStarted(_startedEvent);
             if (KeepDisk) return;
             PWRuLauncher.Core.SelfUpdate.MarkWorked(Exe);
+            if (NativeLoader.Folder != null) PWRuLauncher.Core.NativeCleanup.Clean(NativeLoader.Folder);
         }
 
         public static AppBuilder BuildAvaloniaApp()
