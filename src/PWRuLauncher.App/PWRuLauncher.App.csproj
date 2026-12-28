@@ -20,12 +20,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="11.3.*" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.3.*" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.*" />
+    <!-- Версии точные: пути к нативным библиотекам ниже привязаны к ним, и на GitHub собирается то же, что проверено дома -->
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
     <!-- единый exe: управляемые сборки вшиваются Costura, нативные dll — как ресурсы costura64.* -->
-    <PackageReference Include="Fody" Version="6.*" PrivateAssets="all" />
-    <PackageReference Include="Costura.Fody" Version="6.*" PrivateAssets="all" />
+    <PackageReference Include="Fody" Version="6.9.3" PrivateAssets="all" />
+    <PackageReference Include="Costura.Fody" Version="6.2.0" PrivateAssets="all" />
   </ItemGroup>
 
   <PropertyGroup>
