@@ -489,6 +489,12 @@ namespace PWRuLauncher
                 case "update":
                     Phase = Phase.Update; _voiceOn = true; _textOn = true; ComponentsOpen = true;
                     break;
+                case "uninstall-failed":
+                    Phase = Phase.Ready; _voiceOn = true; _textOn = true; AboutOpen = true;
+                    UpdateStatus = "У вас последняя версия (" + Updates.CurrentVersion + ").";
+                    UninstallStatus = "Не удалось: Нет доступа к файлам игры. Закройте игру и повторите. Не поможет — запустите лаунчер от имени администратора. " +
+                                      "(Отказано в доступе по пути \"D:\\Games\\Project Wingman\\ProjectWingman\\Binaries\\Win64\\PWRU_new\".)";
+                    break;
                 case "uninstall":
                     Phase = Phase.Ready; _voiceOn = true; _textOn = true; AboutOpen = true;
                     UpdateStatus = "У вас последняя версия (" + Updates.CurrentVersion + ").";

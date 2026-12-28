@@ -529,6 +529,7 @@
           <StackPanel Grid.Row="2" Spacing="3" Margin="0,8,0,0" VerticalAlignment="Bottom">
             <TextBlock Text="{Binding UpdateStatus}" FontSize="10" Foreground="#9aafbc" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding UninstallStatus}" FontSize="10" Foreground="#b08f85" TextWrapping="Wrap"
+                       MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding UninstallStatus}"
                        IsVisible="{Binding UninstallStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
           </StackPanel>
           <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
