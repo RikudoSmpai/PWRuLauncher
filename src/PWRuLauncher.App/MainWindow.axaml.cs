@@ -46,6 +46,13 @@ namespace PWRuLauncher
                 await System.Threading.Tasks.Task.Run(Program.Worked);
             };
 
+            // крестик, Alt+F4, панель задач, выключение Windows
+            Closing += (_, e) => { if (!_vm.MayClose(e.CloseReason == WindowCloseReason.OSShutdown)) e.Cancel = true; };
+            void Block() => ShutdownBlock.Set(TryGetPlatformHandle()?.Handle ?? IntPtr.Zero, _vm.BusyText);
+            _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.BusyText)) Block(); };
+            Win32Properties.AddWndProcHookCallback(this, OnMessage);
+            if (_vm.BusyText != null) Opened += (_, _) => Block();                // показ «closing»: состояние раньше окна
+
             // --shot <png>: окно рендерит себя в файл и закрывается (проверка вида без захвата экрана)
             if (shot != null)
             {
@@ -56,6 +63,7 @@ namespace PWRuLauncher
                 Opened += async (_, _) =>
                 {
                     await System.Threading.Tasks.Task.Delay(releasesUrl != null ? 2000 : 600);
+                    if (demo?.StartsWith("closing", StringComparison.Ordinal) == true) { Close(); await System.Threading.Tasks.Task.Delay(300); }     // окно обязано остаться и сказать почему
                     try
                     {
                         var size = new Avalonia.PixelSize((int)Width, (int)Height);
@@ -64,9 +72,19 @@ namespace PWRuLauncher
                         rtb.Save(shot);
                     }
                     catch (Exception ex) { System.IO.File.WriteAllText(shot + ".err.txt", ex.ToString()); }
+                    if (demo != null) _vm.ApplyDemo("ready");                     // снять «идёт запись», иначе окно не закроется
                     Close();
                 };
             }
+        }
+
+        /// <summary>Выключают Windows. Avalonia отказывает из своего служебного окна, а причина записана у этого: пусть и откажет оно.</summary>
+        private IntPtr OnMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            const uint QueryEndSession = 0x11;
+            if (message != QueryEndSession || _vm.MayClose(byWindows: true)) return IntPtr.Zero;
+            handled = true;
+            return IntPtr.Zero;                                                   // 0 — «нет»
         }
 
         /// <summary>Окно хоть раз нарисовано. Закрыли его раньше, чем прошла пауза, — лаунчер всё равно рабочий.</summary>

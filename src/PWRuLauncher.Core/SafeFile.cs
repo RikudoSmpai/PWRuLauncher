@@ -17,6 +17,9 @@ namespace PWRuLauncher.Core
 
         /// <summary>Файл ушёл на диск. Отключение питания тестом не изобразить, поэтому тесты смотрят, что и когда сброшено.</summary>
         internal static event Action<string>? Flushed;
+        /// <summary>Настоящий сброс на диск. В тестах сотни установок подряд, там он выключен, кроме своего теста.</summary>
+        internal static bool Durable { get; set; } = true;
+        private static int Through => Durable ? WriteThrough : 0;
 
         public static void Write(string path, byte[] data) => Write(path, f => f.Write(data, 0, data.Length));
 
@@ -29,7 +32,7 @@ namespace PWRuLauncher.Core
                 fill(f);
                 Flush(f);
             }
-            if (MoveFileEx(tmp, path, ReplaceExisting | WriteThrough)) return;
+            if (MoveFileEx(tmp, path, ReplaceExisting | Through)) return;
             var why = new Win32Exception(Marshal.GetLastWin32Error());
             try { File.Delete(tmp); } catch { /* перепишется в следующий раз */ }
             throw new IOException($"{Path.GetFileName(path)}: {why.Message}", why);
@@ -38,7 +41,7 @@ namespace PWRuLauncher.Core
         /// <summary>Записанное — на диск, а не в память Windows.</summary>
         public static void Flush(FileStream f)
         {
-            f.Flush(true);
+            f.Flush(Durable);
             Flushed?.Invoke(f.Name);
         }
 
@@ -52,7 +55,7 @@ namespace PWRuLauncher.Core
         /// <summary>Переименовать или перенести на другой диск. Возвращается, когда новое имя уже на диске.</summary>
         public static void Move(string from, string to)
         {
-            if (MoveFileEx(from, to, ReplaceExisting | CopyAllowed | WriteThrough)) return;
+            if (MoveFileEx(from, to, ReplaceExisting | CopyAllowed | Through)) return;
             var why = new Win32Exception(Marshal.GetLastWin32Error());
             if (why.NativeErrorCode == 5) throw new UnauthorizedAccessException($"{Path.GetFileName(from)}: {why.Message}", why);
             throw new IOException($"{Path.GetFileName(from)}: {why.Message}", why);

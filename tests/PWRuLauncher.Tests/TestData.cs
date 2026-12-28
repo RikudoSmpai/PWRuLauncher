@@ -17,6 +17,8 @@ namespace PWRuLauncher.Tests
         {
             AppData.Root = Path.Combine(TestDir.New(), "appdata");
             BusyFile.WaitMs = BusyMs;                                             // тесты с занятым файлом не ждут настоящие 12 секунд
+            SafeFile.Durable = false;
+            GameLauncher.Run = what => throw new InvalidOperationException("тест запускает " + what.FileName);
             Installer.GameRunning = () => false;                                  // настоящая игра может быть запущена, тестам всё равно
         }
         internal const int BusyMs = 600;
@@ -52,6 +54,12 @@ namespace PWRuLauncher.Tests
 
         [Fact]
         public void SafeFile_ReplacesWhole_FailureKeepsOldFile()
+        {
+            SafeFile.Durable = true;
+            try { ReplacesWhole(); } finally { SafeFile.Durable = false; }
+        }
+
+        private static void ReplacesWhole()
         {
             var dir = Path.Combine(TestDir.New(), "новая папка");
             var p = Path.Combine(dir, "a.bin");

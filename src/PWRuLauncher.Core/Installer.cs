@@ -89,7 +89,7 @@ namespace PWRuLauncher.Core
         private Payload Bundle => _payload ?? throw new InvalidOperationException("нет бандла");
 
         // для тестов: сколько места, запущена ли игра, и вызов перед каждым изменением на диске
-        internal Func<string, long> DiskFree { get; set; } = DefaultDiskFree;
+        internal Func<string, long> DiskFree { get; set; } = path => DefaultDiskFree(path);
         internal static Func<string, long> DefaultDiskFree { get; set; } = Disks.Free;
         internal static Func<bool> GameRunning { get; set; } = IsGameRunning;
         internal Action<string>? Step { get; set; }
@@ -658,14 +658,17 @@ namespace PWRuLauncher.Core
             if (!GameLock.Try(game.Root, () => Start(game))) throw new IOException(GameLock.BusyText);
         }
 
+        /// <summary>Тесты ничего не запускают.</summary>
+        internal static Action<ProcessStartInfo> Run { get; set; } = what => Process.Start(what);
+
         private static void Start(GameInstall game)
         {
             if (game.IsSteamCopy)
             {
-                Process.Start(new ProcessStartInfo("steam://rungameid/" + GameInstall.SteamAppId) { UseShellExecute = true });
+                Run(new ProcessStartInfo("steam://rungameid/" + GameInstall.SteamAppId) { UseShellExecute = true });
                 return;
             }
-            Process.Start(new ProcessStartInfo(game.ShippingExe)
+            Run(new ProcessStartInfo(game.ShippingExe)
             {
                 WorkingDirectory = Path.GetDirectoryName(game.ShippingExe),
                 UseShellExecute = true,

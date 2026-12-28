@@ -12,7 +12,7 @@ namespace PWRuLauncher
     public enum Phase { Install, Installing, Ready, Update, Error }
 
     /// <summary>Состояние окна: Установить → Распаковка → Играть, Обновить, и Ошибка (игра не найдена).</summary>
-    public sealed class MainViewModel : INotifyPropertyChanged
+    public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -57,6 +57,8 @@ namespace PWRuLauncher
         public Phase Phase { get => _phase; private set { if (Set(ref _phase, value)) RaisePhaseFlags(); } }
         public bool IsInstall => Phase == Phase.Install;
         public bool IsInstalling => Phase == Phase.Installing;
+        /// <summary>Полоса вместо кнопки.</summary>
+        public bool IsBusy => IsInstalling;
         public bool IsReady => Phase == Phase.Ready;
         public bool IsUpdate => Phase == Phase.Update;
         public bool IsError => Phase == Phase.Error;
@@ -150,7 +152,16 @@ namespace PWRuLauncher
         private bool _pathOpen;
         public bool PathOpen { get => _pathOpen; set => Set(ref _pathOpen, value); }
         private string _gamePath = "";
-        public string GamePath { get => _gamePath; set { if (Set(ref _gamePath, value)) OnPathEdited(value); } }
+        public string GamePath
+        {
+            get => _gamePath;
+            set
+            {
+                if (!PathEnabled) { Raise(nameof(GamePath)); return; }            // идёт запись в прежнюю папку
+                if (Set(ref _gamePath, value)) OnPathEdited(value);
+            }
+        }
+        public bool PathEnabled => !IsInstalling;
         private bool _pathValid;
         public bool PathValid { get => _pathValid; private set { if (Set(ref _pathValid, value)) Raise(nameof(PathInvalid)); } }
         public bool PathInvalid => !PathValid;
@@ -277,10 +288,19 @@ namespace PWRuLauncher
             return WriteAsync("Копирование с диска", "Подготовка…", p => _installer!.InstallAsync(voice, text, p, CancellationToken.None));
         }
 
-        /// <summary>Любая запись в игру: полоса вместо кнопки, ошибка — заметной строкой под ней. false — не вышло.</summary>
+        /// <summary>Установка или снятие; ошибка — заметной строкой под кнопкой. false — не вышло.</summary>
         private async Task<bool> WriteAsync(string source, string status, Func<IProgress<InstallProgress>, Task> write)
         {
-            Note = "";
+            var error = await WriteToGameAsync(source, status, write);
+            Refresh(keepToggles: true);
+            Note = error;
+            return error.Length == 0;
+        }
+
+        /// <summary>Любая запись в игру: полоса вместо кнопки, окно не закрывается и папку не меняет. Возвращает ошибку или "".</summary>
+        private async Task<string> WriteToGameAsync(string source, string status, Func<IProgress<InstallProgress>, Task> write)
+        {
+            WriteBegins(WritingText, WritingStuckText);
             ProgressSource = source; ProgressStatus = status; ProgressFraction = 0;
             Phase = Phase.Installing;
             UpdateComponentTexts();
@@ -288,18 +308,18 @@ namespace PWRuLauncher
             try
             {
                 await write(new Progress<InstallProgress>(Moved));
-                Moved(new InstallProgress("Готово", 1));
+                Moved(new InstallProgress("Готово", 1));                          // вести от полосы могут опоздать, а предупреждение уже не верно
                 await Task.Delay(350);
             }
             catch (Exception ex) { error = ex.Message; }
-            Refresh(keepToggles: true);
-            Note = error;
-            return error.Length == 0;
+            WriteDone();
+            return error;
         }
 
         /// <summary>Запись или закачка продвинулась.</summary>
         private void Moved(InstallProgress x)
         {
+            NotStuck();
             ProgressStatus = x.Status;
             if (!double.IsNaN(x.Fraction)) ProgressFraction = x.Fraction;
         }
@@ -350,7 +370,7 @@ namespace PWRuLauncher
 
         public void SetPathFromPicker(string folder) => GamePath = folder;
 
-        /// <summary>Режим показа: --demo install|installing|ready|error. Диск не трогается.</summary>
+        /// <summary>Режим показа: --demo … (список в docs/DEVELOPMENT.md). Диск не трогается.</summary>
         public void ApplyDemo(string demo)
         {
             // «…-path»: то же состояние с раскрытым путём к игре — тело окна ниже всего (так «О программе» и сломался, 22.11)
@@ -359,6 +379,7 @@ namespace PWRuLauncher
             _suppressToggles = true;
             _installer = null;
             _demo = true;           // показ: «Удалить всё» ничего не трогает
+            WriteDone(); SetDownload(null);
             switch (demo)
             {
                 case "installing":
@@ -366,6 +387,13 @@ namespace PWRuLauncher
                     ProgressStatus = "Распаковываю озвучку…"; ProgressFraction = 0.67;
                     SetWork("Копируется", "Копируется", "Копирование с диска. Дождитесь завершения.");
                     ComponentsOpen = true;
+                    break;
+                case "closing":
+                case "closing-stuck":
+                    Phase = Phase.Installing; _voiceOn = true; _textOn = true; ComponentsOpen = true;
+                    WriteBegins(WritingText, WritingStuckText);
+                    if (demo == "closing-stuck") StuckAfter = TimeSpan.Zero;
+                    ProgressStatus = "Распаковываю озвучку…"; ProgressFraction = 0.67;
                     break;
                 case "removing":
                     Phase = Phase.Installing; _voiceOn = false; _textOn = true;
@@ -442,7 +470,7 @@ namespace PWRuLauncher
         {
             foreach (var n in new[] { nameof(IsInstall), nameof(IsInstalling), nameof(IsReady), nameof(IsUpdate), nameof(IsError),
                                       nameof(PrimaryEnabled), nameof(PrimaryLabel), nameof(TogglesEnabled),
-                                      nameof(StatusesVisible), nameof(BrowseEnabled), nameof(UpdateActionEnabled), nameof(UninstallEnabled),
+                                      nameof(StatusesVisible), nameof(BrowseEnabled), nameof(PathEnabled), nameof(UpdateActionEnabled), nameof(UninstallEnabled),
                                       nameof(NothingSelected), nameof(PlayMode), nameof(ShowPlayIcon), nameof(ShowInstallIcon),
                                       nameof(NoteVisible), nameof(ComponentsVisible) })
                 Raise(n);
@@ -495,6 +523,7 @@ namespace PWRuLauncher
             if (IsInstalling || _updateBusy) return;
             _updateBusy = true; Raise(nameof(UpdateActionEnabled));
             var prevPhase = Phase;
+            Note = "";
             AboutOpen = false;                                                    // полоса загрузки и «Отмена» — в основном окне
             Phase = Phase.Installing;
             ProgressSource = "GitHub";
@@ -502,13 +531,15 @@ namespace PWRuLauncher
             var cancel = new CancellationTokenSource();
             try
             {
-                var p = new Progress<InstallProgress>(x => { ProgressStatus = x.Status; ProgressFraction = x.Fraction; });
+                var p = new Progress<InstallProgress>(Moved);
                 SetDownload(cancel);
                 string staged;
                 try { staged = await Task.Run(() => Updates.DownloadVerifiedAsync(latest, _exePath, p, cancel.Token, StallMs)); }
                 finally { SetDownload(null); }                                    // подмену файла уже не прервать
+                WriteBegins(UpdatingText, UpdatingStuckText);
                 ProgressStatus = "Перезапуск…"; ProgressFraction = 1;
                 await Task.Run(() => SelfUpdate.SwapAndStart(_exePath, staged, ""));
+                WriteDone();
                 RequestClose?.Invoke();
                 return;
             }
@@ -517,7 +548,7 @@ namespace PWRuLauncher
                 InstallLog.Write("обновление лаунчера: " + ex.Message);
                 UpdateStatus = cancel.IsCancellationRequested ? "Загрузка отменена." : "Обновление не удалось: " + Short(ex);
             }
-            ProgressSource = "Копирование с диска";
+            WriteDone();
             _updateBusy = false; Raise(nameof(UpdateActionEnabled));
             Phase = prevPhase;
             Refresh(keepToggles: true);
@@ -547,28 +578,22 @@ namespace PWRuLauncher
             }
             if (_demo) { SetUninstallStage(0); UninstallStatus = "Режим показа: ничего не удалено."; return; }
             SetUninstallStage(2);
-            try
+            UninstallStatus = remover != null ? "Убираю перевод из игры…" : "";
+            SetWork("Удаляется", "Удаляется", "Возвращаю оригинальные файлы. Дождитесь завершения.");
+            string error = "";
+            if (remover != null) error = await WriteToGameAsync("Возврат к оригиналу", "Убираю перевод из игры…", p => remover.RemoveAllAsync(p));
+            if (error.Length > 0) UninstallStatus = "Не удалось: " + error;
+            else if (!SelfRemove.Schedule(_exePath)) UninstallStatus = "Перевод удалён. Удалите файл лаунчера сами: " + _exePath;
+            else
             {
-                if (remover != null)
-                {
-                    UninstallStatus = "Убираю перевод из игры…";
-                    await remover.RemoveAllAsync();
-                }
-                if (SelfRemove.Schedule(_exePath))
-                {
-                    UninstallStatus = "Перевод удалён. Лаунчер закроется и удалит себя.";
-                    await Task.Delay(1500);
-                    RequestClose?.Invoke();
-                    return;
-                }
-                UninstallStatus = "Перевод удалён. Удалите файл лаунчера сами: " + _exePath;
-            }
-            catch (Exception ex)
-            {
-                UninstallStatus = "Не удалось: " + Short(ex);
+                UninstallStatus = "Перевод удалён. Лаунчер закроется и удалит себя.";
+                await Task.Delay(1500);
+                RequestClose?.Invoke();
+                return;
             }
             SetUninstallStage(0);
             Refresh(keepToggles: false);
+            AboutOpen = true;                                                     // ответ — в этой панели
         }
 
         private void SetUninstallStage(int stage)

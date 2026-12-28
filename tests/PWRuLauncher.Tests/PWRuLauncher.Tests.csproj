@@ -25,4 +25,10 @@
     <ProjectReference Include="..\..\src\PWRuLauncher.Core\PWRuLauncher.Core.csproj" />
   </ItemGroup>
 
+  <!-- состояния окна без самого окна: этому коду Avalonia не нужна -->
+  <ItemGroup>
+    <Compile Include="..\..\src\PWRuLauncher.App\MainViewModel*.cs" LinkBase="App" />
+    <Compile Include="..\..\src\PWRuLauncher.App\ShutdownBlock.cs" LinkBase="App" />
+  </ItemGroup>
+
 </Project>

@@ -498,7 +498,7 @@
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="{Binding Note}" FontSize="11" Foreground="#efc3b4" TextWrapping="Wrap" VerticalAlignment="Center"
                          MaxLines="5" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Note}"/>
-              <Button Grid.Column="1" Classes="win close" Content="✕" Click="NoteClose_Click" VerticalAlignment="Top" Margin="6,0,0,0" ToolTip.Tip="Скрыть"/>
+              <Button Grid.Column="1" Classes="win close" Content="✕" Click="NoteClose_Click" IsVisible="{Binding NoteClosable}" VerticalAlignment="Top" Margin="6,0,0,0" ToolTip.Tip="Скрыть"/>
             </Grid>
           </Border>
           <!-- в ошибке — подсказка под слотом, чтобы окно не было немым -->
@@ -556,7 +556,7 @@
           </Button>
           <Grid IsVisible="{Binding PathOpen}" ColumnDefinitions="Auto,*,92" Margin="25,0,25,15">
             <TextBlock Text="Путь к игре" FontSize="11" Foreground="#9aafbc" VerticalAlignment="Center" Margin="0,0,10,0"/>
-            <TextBox Grid.Column="1" Classes="path" Classes.invalid="{Binding PathInvalid}" Text="{Binding GamePath, Mode=TwoWay}" Margin="0,0,10,0"
+            <TextBox Grid.Column="1" Classes="path" Classes.invalid="{Binding PathInvalid}" Text="{Binding GamePath, Mode=TwoWay}" Margin="0,0,10,0" IsReadOnly="{Binding !PathEnabled}"
                      ToolTip.Tip="{Binding PathHint}" Watermark="D:\Games\Project Wingman"/>
             <Button Grid.Column="2" Classes="browse" IsEnabled="{Binding BrowseEnabled}" Click="Browse_Click">
               <StackPanel Orientation="Horizontal" Spacing="7">
