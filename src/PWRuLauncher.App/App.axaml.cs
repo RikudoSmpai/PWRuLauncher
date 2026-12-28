@@ -11,7 +11,11 @@ namespace PWRuLauncher
         public override void OnFrameworkInitializationCompleted()
         {
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-                desktop.MainWindow = new MainWindow();
+            {
+                var window = new MainWindow();
+                desktop.MainWindow = window;
+                desktop.Exit += (_, _) => { if (window.Drawn) Program.Worked(); };
+            }
             base.OnFrameworkInitializationCompleted();
         }
     }

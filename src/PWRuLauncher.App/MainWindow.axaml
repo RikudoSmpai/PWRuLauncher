@@ -425,15 +425,17 @@
                   </Border.Background>
                   <Rectangle Height="2" VerticalAlignment="Bottom" Fill="#87e5f2"/>
                 </Border>
-                <Grid ColumnDefinitions="*,Auto" Margin="23,0">
+                <Grid ColumnDefinitions="*,Auto,Auto" Margin="23,0">
                   <StackPanel VerticalAlignment="Center" Spacing="7">
-                    <TextBlock Text="{Binding ProgressStatus}" FontSize="13" FontWeight="SemiBold" Foreground="#d2e8ee"/>
+                    <TextBlock Text="{Binding ProgressStatus}" FontSize="13" FontWeight="SemiBold" Foreground="#d2e8ee" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding ProgressSource}" FontSize="10" LetterSpacing="0.25" Foreground="#93b7c3"/>
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="{Binding ProgressPercent}" FontFamily="{StaticResource Mono}" FontSize="24" Foreground="#d0f4fb" LetterSpacing="-1.4"/>
                     <TextBlock Text="%" FontSize="12" Foreground="#93c9d3" VerticalAlignment="Bottom" Margin="3,0,0,3"/>
                   </StackPanel>
+                  <Button Grid.Column="2" Classes="browse" Width="76" Height="30" Margin="16,0,-8,0" Content="Отмена" Click="Cancel_Click"
+                          IsVisible="{Binding CancelVisible}" VerticalAlignment="Center"/>
                 </Grid>
               </Grid>
             </Border>

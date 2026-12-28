@@ -381,6 +381,11 @@ namespace PWRuLauncher
                     ProgressStatus = "Распаковываю озвучку…"; ProgressFraction = 0.67;
                     ComponentsOpen = true;
                     break;
+                case "downloading":
+                    Phase = Phase.Installing; _voiceOn = true; _textOn = true;
+                    ProgressStatus = "Скачиваю версию 1.1.0…"; ProgressFraction = 0.38; ProgressSource = "GitHub";
+                    SetDownload(new CancellationTokenSource());
+                    break;
                 case "ready":
                     Phase = Phase.Ready; _voiceOn = true; _textOn = true; ComponentsOpen = true;
                     break;
@@ -440,7 +445,7 @@ namespace PWRuLauncher
             if (!silent) UpdateStatus = "Проверяю обновления…";
             try
             {
-                var latest = await Updates.FetchLatestAsync(_releasesUrl, CancellationToken.None);
+                var latest = await Updates.FetchLatestAsync(_releasesUrl, CancellationToken.None, CheckMs);
                 _latest = latest;
                 var cur = Updates.CurrentVersion;
                 var v = latest.Version;
@@ -478,45 +483,42 @@ namespace PWRuLauncher
             if (IsInstalling || _updateBusy) return;
             _updateBusy = true; Raise(nameof(UpdateActionEnabled));
             var prevPhase = Phase;
-            _cts = new CancellationTokenSource();
+            AboutOpen = false;                                                    // полоса загрузки и «Отмена» — в основном окне
             Phase = Phase.Installing;
             ProgressSource = "GitHub";
             ProgressStatus = $"Скачиваю версию {latest.Version}…"; ProgressFraction = 0;
+            var cancel = new CancellationTokenSource();
             try
             {
-                var staged = Path.Combine(SelfUpdate.StagingDir, $"PWRuLauncher-{latest.Version}.exe");
-                var p = new Progress<double>(f => ProgressFraction = f);
-                await Updates.DownloadAsync(latest.Exe.Url, staged, latest.Exe.Size, p, _cts.Token);
-                if (latest.Exe.Size > 0 && new FileInfo(staged).Length != latest.Exe.Size)
-                    throw new IOException("размер скачанного файла не совпадает");
-                if (latest.ExeSha != null)
-                {
-                    ProgressStatus = "Проверяю подпись…";
-                    var expected = Updates.ParseShaText(await Updates.FetchTextAsync(latest.ExeSha.Url, _cts.Token));
-                    var actual = Updates.Sha256File(staged);
-                    if (expected == null || !string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("sha256 не совпадает с опубликованным");
-                }
+                var p = new Progress<InstallProgress>(x => { ProgressStatus = x.Status; ProgressFraction = x.Fraction; });
+                SetDownload(cancel);
+                string staged;
+                try { staged = await Task.Run(() => Updates.DownloadVerifiedAsync(latest, _exePath, p, cancel.Token, StallMs)); }
+                finally { SetDownload(null); }                                    // подмену файла уже не прервать
                 ProgressStatus = "Перезапуск…"; ProgressFraction = 1;
-                await Task.Delay(300);
-                SelfUpdate.SwapAndStart(_exePath, staged, "");
+                await Task.Run(() => SelfUpdate.SwapAndStart(_exePath, staged, ""));
                 RequestClose?.Invoke();
                 return;
             }
             catch (Exception ex)
             {
-                UpdateStatus = "Обновление не удалось: " + Short(ex);
-                AboutOpen = true;
+                InstallLog.Write("обновление лаунчера: " + ex.Message);
+                UpdateStatus = cancel.IsCancellationRequested ? "Загрузка отменена." : "Обновление не удалось: " + Short(ex);
             }
-            finally
-            {
-                _cts = null;
-                ProgressSource = "Копирование с диска";
-                _updateBusy = false; Raise(nameof(UpdateActionEnabled));
-            }
+            ProgressSource = "Копирование с диска";
+            _updateBusy = false; Raise(nameof(UpdateActionEnabled));
             Phase = prevPhase;
             Refresh(keepToggles: true);
+            AboutOpen = true;
         }
+
+        private CancellationTokenSource? _download;
+        private void SetDownload(CancellationTokenSource? c) { _download = c; Raise(nameof(CancelVisible)); }
+        /// <summary>«Отмена» рядом с полосой: пока новая версия скачивается.</summary>
+        public bool CancelVisible => _download != null;
+        public void CancelDownload() => _download?.Cancel();
+        /// <summary>Сколько ждать замолчавший сервер при загрузке и при проверке (тесты ставят меньше).</summary>
+        internal int StallMs = Updates.StallMs, CheckMs = Updates.TextMs;
 
         /// <summary>Кнопка «Удалить всё»: первый клик — что будет удалено, второй — снять перевод, удалить лаунчер и закрыться.</summary>
         public async Task UninstallAsync()
@@ -567,7 +569,8 @@ namespace PWRuLauncher
         {
             var e = ex is AggregateException a && a.InnerException != null ? a.InnerException : ex;
             if (e is System.Net.Http.HttpRequestException || e is System.Net.WebException) return "нет связи с GitHub.";
-            if (e is TaskCanceledException) return "истекло время ожидания.";
+            if (e is OperationCanceledException) return "истекло время ожидания.";
+            if (e is UnauthorizedAccessException) return "нет прав на запись в папку лаунчера.";
             return e.Message;
         }
 

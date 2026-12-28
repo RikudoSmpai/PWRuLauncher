@@ -58,15 +58,8 @@ namespace PWRuLauncher
                 sb.AppendLine("update available: " + newer);
                 if (!newer || latest.Exe == null) { sb.AppendLine("RESULT NO-UPDATE"); File.WriteAllText(logPath, sb.ToString()); return failed == 0 ? 0 : 2; }
 
-                var staged = Path.Combine(SelfUpdate.StagingDir, $"PWRuLauncher-{latest.Version}.exe");
-                Updates.DownloadAsync(latest.Exe.Url, staged, latest.Exe.Size, new Progress<double>(_ => { }), CancellationToken.None).GetAwaiter().GetResult();
-                Check(File.Exists(staged) && new FileInfo(staged).Length == latest.Exe.Size, "downloaded size matches asset size");
-                if (latest.ExeSha != null)
-                {
-                    var expected = Updates.ParseShaText(Updates.FetchTextAsync(latest.ExeSha.Url, CancellationToken.None).GetAwaiter().GetResult());
-                    Check(expected != null && expected == Updates.Sha256File(staged), "sha256 matches published");
-                }
-                else sb.AppendLine("no sha256 asset (skipped)");
+                var staged = Updates.DownloadVerifiedAsync(latest, exe, new Progress<InstallProgress>(_ => { }), CancellationToken.None).GetAwaiter().GetResult();
+                Check(File.Exists(staged), "downloaded, size and sha256 match published");
                 if (swap && failed == 0)
                 {
                     SelfUpdate.SwapAndStart(exe, staged, passthrough.ToString().Trim());
