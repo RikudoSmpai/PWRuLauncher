@@ -34,6 +34,10 @@ jobs:
           if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "tag must be vX.Y.Z, got $tag" }
           "version=$ver" >> $env:GITHUB_OUTPUT
 
+      - name: Тесты (поддельная папка игры)
+        shell: pwsh
+        run: dotnet test tests/PWRuLauncher.Tests/PWRuLauncher.Tests.csproj -c Release
+
       - name: Сборка exe
         shell: pwsh
         run: dotnet publish src/PWRuLauncher.App/PWRuLauncher.App.csproj -c Release -o dist/raw -p:Version=${{ steps.ver.outputs.version }}
@@ -65,9 +69,12 @@ jobs:
           [IO.File]::WriteAllText("dist/PW_RU_mods.sha256", ($lines -join "`n") + "`n", [Text.Encoding]::ASCII)
           Get-Content dist/PW_RU_mods.sha256
 
+      # Обычно выпуск публикуется сразу. «[черновик]» в сообщении коммита под тегом — остаётся черновиком:
+      # игроки и лаунчеры его не видят, публикуют руками после проверки (docs/DEVELOPMENT.md).
       - name: Релиз
         uses: softprops/action-gh-release@v2
         with:
+          draft: ${{ contains(github.event.head_commit.message, '[черновик]') }}
           name: "v${{ steps.ver.outputs.version }}"
           generate_release_notes: true
           files: |
