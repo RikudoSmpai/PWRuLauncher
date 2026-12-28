@@ -15,8 +15,7 @@ namespace PWRuLauncher.Core
     /// </summary>
     public static class SelfRemove
     {
-        public static string DataDir =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PWRuLauncher");
+        public static string DataDir => AppData.Root;
 
         /// <summary>Папки внутри <see cref="DataDir"/>, которые удаляются; остальное (журнал установки) остаётся.</summary>
         public static readonly string[] DataSubdirs = { "native", "update" };

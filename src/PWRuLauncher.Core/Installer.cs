@@ -368,7 +368,7 @@ namespace PWRuLauncher.Core
     public static class InstallLog
     {
         public static string Path =>
-            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PWRuLauncher", "install.log");
+            System.IO.Path.Combine(AppData.Root, "install.log");
 
         private static readonly object Gate = new object();
 

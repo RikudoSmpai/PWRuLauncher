@@ -8,6 +8,9 @@ namespace PWRuLauncher
         [STAThread]
         public static int Main(string[] args)
         {
+            // --data-dir <папка>: журнал и все данные лаунчера туда, настоящая папка не трогается
+            for (int i = 0; i < args.Length - 1; i++)
+                if (args[i] == "--data-dir") PWRuLauncher.Core.AppData.Root = System.IO.Path.GetFullPath(args[i + 1].Trim('"', '\''));
             // --updated-from <старый exe>: мы — свежескачанная версия, убираем старый файл
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == PWRuLauncher.Core.SelfUpdate.UpdatedFromArg) PWRuLauncher.Core.SelfUpdate.CleanupOld(args[i + 1].Trim('"', '\''));

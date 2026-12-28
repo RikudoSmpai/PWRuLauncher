@@ -25,7 +25,7 @@ namespace PWRuLauncher
             string[] names;
             try { names = asm.GetManifestResourceNames(); } catch { return; }
 
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PWRuLauncher", "native");
+            var root = Path.Combine(PWRuLauncher.Core.AppData.Root, "native");
             var dir = Path.Combine(root, Stamp(asm));
             Directory.CreateDirectory(dir);
 
