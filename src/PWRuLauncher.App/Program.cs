@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Avalonia;
 
 namespace PWRuLauncher
@@ -8,6 +9,9 @@ namespace PWRuLauncher
         [STAThread]
         public static int Main(string[] args)
         {
+            // Прогрев задач .NET, пока окна нет. Первая задача процесса один раз настраивает трассировку и при этом разбирает сообщения
+            // окна; придись это на открытое окно — оно ждало бы поток отрисовки, а тот конца настройки, и лаунчер завис бы навсегда
+            System.Threading.Tasks.Task.Run(() => { }).Wait();
             // --data-dir <папка>: журнал и все данные лаунчера туда, настоящая папка не трогается
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == "--data-dir") PWRuLauncher.Core.AppData.Root = System.IO.Path.GetFullPath(args[i + 1].Trim('"', '\''));
@@ -35,7 +39,10 @@ namespace PWRuLauncher
             try
             {
                 NativeLoader.Ensure();
-                return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+                var app = BuildAvaloniaApp();
+                // снимок рисуем без видеокарты: с ней окно за краем экрана иногда виснет или падает при закрытии
+                if (Array.IndexOf(args, "--shot") >= 0) app = app.With(new Win32PlatformOptions { RenderingMode = new[] { Win32RenderingMode.Software } });
+                return app.StartWithClassicDesktopLifetime(args);
             }
             catch (Exception ex)
             {
@@ -49,6 +56,13 @@ namespace PWRuLauncher
                 return 1;
             }
         }
+
+        [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] private static extern bool TerminateProcess(IntPtr process, uint code);
+
+        /// <summary>Окно закрыто, файлы дописаны — процесс завершается сразу. Обычный выход сначала останавливает .NET, а драйвер
+        /// видеокарты ещё зовёт его код, и лаунчер иногда падал уже после закрытия (0xC0020001).</summary>
+        internal static void Quit(int code) => TerminateProcess(GetCurrentProcess(), (uint)code);
 
         internal static readonly string Exe = typeof(Program).Assembly.Location;
         private static string? _startedEvent;

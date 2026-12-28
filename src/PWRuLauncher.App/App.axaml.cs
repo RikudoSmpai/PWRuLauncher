@@ -14,7 +14,7 @@ namespace PWRuLauncher
             {
                 var window = new MainWindow();
                 desktop.MainWindow = window;
-                desktop.Exit += (_, _) => { if (window.Drawn) Program.Worked(); };
+                desktop.Exit += (_, e) => { if (window.Drawn) Program.Worked(); Program.Quit(e.ApplicationExitCode); };
             }
             base.OnFrameworkInitializationCompleted();
         }
