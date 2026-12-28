@@ -358,7 +358,8 @@ namespace PWRuLauncher.Core
             catch (Exception ex) { InstallLog.Write("не сообщил о запуске: " + ex.Message); }
         }
 
-        private static string WorkedPath => Path.Combine(AppData.Root, "worked.txt");
+        public const string WorkedFileName = "worked.txt";
+        private static string WorkedPath => Path.Combine(AppData.Root, WorkedFileName);
 
         /// <summary>Один и тот же файл лаунчера на одном и том же месте.</summary>
         private static string Identity(string exe)

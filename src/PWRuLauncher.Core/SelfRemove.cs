@@ -7,8 +7,8 @@ namespace PWRuLauncher.Core
     /// <summary>
     /// «Удалить всё», последний шаг: сам лаунчер. Работающий exe и его native-библиотеки удалить нельзя,
     /// поэтому скрытый cmd ждёт выхода процесса (до ~30 с, попытка раз в секунду) и удаляет exe, его
-    /// .old от обновления, логи рядом с ним, а в %LOCALAPPDATA%\PWRuLauncher — native-библиотеки и скачанные
-    /// обновления. Ничего больше: удаляются только эти имена.
+    /// .old и .new от обновления, логи рядом с ним, а в %LOCALAPPDATA%\PWRuLauncher — native-библиотеки, скачанные
+    /// обновления и записи лаунчера (папка игры, удачный запуск). Ничего больше: удаляются только эти имена.
     /// install.log (и install.prev.log) остаётся: по нему разбирают жалобу «после удаления игра не запускается» —
     /// что ставили, что сняли и чем кончилось. Раньше лог уходил вместе с лаунчером, и разбирать было нечего
     /// (жалоба 03.12.2026, решение Димы 04.12).
@@ -20,6 +20,10 @@ namespace PWRuLauncher.Core
         /// <summary>Папки внутри <see cref="DataDir"/>, которые удаляются; остальное (журнал установки) остаётся.</summary>
         public static readonly string[] DataSubdirs = { "native", "update" };
 
+        /// <summary>Файлы внутри <see cref="DataDir"/>, которые удаляются.</summary>
+        public static readonly string[] DataFiles =
+            { GameMemory.FileName, GameMemory.FileName + ".tmp", SelfUpdate.WorkedFileName, SelfUpdate.WorkedFileName + ".tmp" };
+
         /// <summary>Файлы рядом с exe, которые удаляются вместе с ним.</summary>
         public static string[] Files(string exePath)
         {
@@ -28,6 +32,7 @@ namespace PWRuLauncher.Core
             {
                 exePath,
                 exePath + SelfUpdate.OldSuffix,
+                exePath + SelfUpdate.NewSuffix,
                 Path.Combine(dir, "PWRuLauncher.log"),
                 Path.Combine(dir, "PWRuLauncher.selftest.log"),
                 Path.Combine(dir, "PWRuLauncher.update.log"),
@@ -42,7 +47,7 @@ namespace PWRuLauncher.Core
                 if (p.IndexOf('%') >= 0 || p.IndexOf('"') >= 0) return null;
             if (dataDir.IndexOf('%') >= 0 || dataDir.IndexOf('"') >= 0) return null;
             string Q(string p) => "\"" + p + "\"";
-            var del = "del /f /q " + string.Join(" ", Array.ConvertAll(files, Q)) + " >nul 2>&1";
+            var del = "del /f /q " + string.Join(" ", Array.ConvertAll(files, Q)) + string.Concat(Array.ConvertAll(DataFiles, f => " " + Q(Path.Combine(dataDir, f)))) + " >nul 2>&1";
             var subdirs = Array.ConvertAll(DataSubdirs, d => Path.Combine(dataDir, d));
             var rd = string.Join(" & ", Array.ConvertAll(subdirs, d => "rmdir /s /q " + Q(d) + " >nul 2>&1"));
             var done = "if not exist " + Q(exePath) + string.Concat(Array.ConvertAll(subdirs, d => " if not exist " + Q(d)));

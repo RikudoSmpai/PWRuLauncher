@@ -112,6 +112,7 @@ namespace PWRuLauncher
                 Directory.CreateDirectory(Path.Combine(data, "update"));
                 File.WriteAllText(Path.Combine(data, "update", "PWRuLauncher.exe.part"), "x");
                 File.WriteAllText(Path.Combine(data, "install.log"), "x");
+                foreach (var f in SelfRemove.DataFiles) File.WriteAllText(Path.Combine(data, f), "x");
                 File.WriteAllText(Path.Combine(data, "install.prev.log"), "x");
                 var keep = Path.Combine(home, "чужой файл.txt");
                 File.WriteAllText(keep, "x");
@@ -129,6 +130,7 @@ namespace PWRuLauncher
                     sb.AppendLine($"took {sw.ElapsedMilliseconds} ms");
                     foreach (var f in SelfRemove.Files(fake)) Check(!File.Exists(f), "deleted " + Path.GetFileName(f));
                     foreach (var d in SelfRemove.DataSubdirs) Check(!Directory.Exists(Path.Combine(data, d)), "deleted data\\" + d);
+                    foreach (var f in SelfRemove.DataFiles) Check(!File.Exists(Path.Combine(data, f)), "deleted data\\" + f);
                     Check(File.Exists(Path.Combine(data, "install.log")) && File.Exists(Path.Combine(data, "install.prev.log")),
                           "install log kept");
                     Check(File.Exists(keep), "other files next to the launcher kept");
