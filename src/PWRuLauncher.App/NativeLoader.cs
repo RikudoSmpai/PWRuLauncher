@@ -41,10 +41,11 @@ namespace PWRuLauncher
                 {
                     using var s = asm.GetManifestResourceStream(res);
                     if (s == null) continue;
-                    if (!File.Exists(file) || new FileInfo(file).Length != s.Length)
+                    if (!Same(file, s))
                     {
                         var tmp = file + ".part";
-                        using (var f = File.Create(tmp)) s.CopyTo(f);
+                        s.Position = 0;
+                        using (var f = File.Create(tmp)) { s.CopyTo(f); f.Flush(true); }
                         try { if (File.Exists(file)) File.Delete(file); } catch { }
                         File.Move(tmp, file);
                     }
@@ -54,6 +55,29 @@ namespace PWRuLauncher
 
             SetDllDirectory(dir);
             foreach (var f in Directory.GetFiles(dir, "*.dll")) LoadLibrary(f);
+        }
+
+        /// <summary>На диске ровно та библиотека, что вшита. Одного размера мало: после отключения питания файл бывает нужной длины,
+        /// но с нулями внутри, и лаунчер не открывался бы больше никогда — папка у этой версии та же, даже если скачать его заново.</summary>
+        private static bool Same(string file, Stream ours)
+        {
+            if (!File.Exists(file)) return false;
+            using var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20);
+            if (f.Length != ours.Length) return false;
+            byte[] a = new byte[1 << 20], b = new byte[1 << 20];
+            for (int n; (n = Fill(f, a)) > 0;)
+            {
+                if (Fill(ours, b) != n) return false;
+                for (int i = 0; i < n; i++) if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+
+        private static int Fill(Stream s, byte[] buffer)
+        {
+            int all = 0;
+            for (int n; all < buffer.Length && (n = s.Read(buffer, all, buffer.Length - all)) > 0;) all += n;
+            return all;
         }
 
         /// <summary>Папка на версию сборки: у нового exe свой набор. Папки прежних версий убирает NativeCleanup.</summary>
