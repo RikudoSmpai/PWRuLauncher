@@ -455,8 +455,20 @@ namespace PWRuLauncher.Core
                 var ours = Path.Combine(_game.MoviesDir, name);
                 var orig = ours + MovieBackupSuffix;
                 if (File.Exists(orig)) { swap.Take(ours); swap.Move(orig, ours); InstallLog.Write("интро: оригинал возвращён, " + name); }
-                else swap.Take(ours);   // бэкапа нет (Steam уже вернул родной файл) — просто чистим
+                // оригинала нет: его вернули руками или через Steam, и на месте лежит уже родной файл. Удаляем, только если он точно наш
+                else if (IsBundled(ours)) swap.Take(ours);
+                else InstallLog.Write("интро: на месте не наш файл, не трогаю, " + name);
             }
+        }
+
+        /// <summary>Файл байт в байт как ролик из бандла.</summary>
+        private bool IsBundled(string movie)
+        {
+            var e = _payload?.Archive.GetEntry(Payload.MoviesPrefix + Path.GetFileName(movie));
+            if (e == null || !SizeMatches(movie, e.Length)) return false;
+            using var ours = new MemoryStream();
+            using (var s = e.Open()) s.CopyTo(ours);
+            return File.ReadAllBytes(movie).SequenceEqual(ours.ToArray());
         }
 
         /// <summary>Оригинал уходит в .pwru-orig, наш ролик на его место, маркер последним.</summary>

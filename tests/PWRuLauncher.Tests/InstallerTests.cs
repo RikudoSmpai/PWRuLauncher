@@ -188,6 +188,38 @@ namespace PWRuLauncher.Tests
                 }
         }
 
+        /// <summary>Игрок сам вернул .pwru-orig на место, как советует README, а маркер остался: родной ролик удалять нельзя.</summary>
+        [Fact]
+        public void OriginalReturnedByHand_IsNotDeleted()
+        {
+            using Payload b1 = Bundle(1), b2 = Bundle(2);
+            foreach (var act in new Action<GameInstall>[]
+                     {
+                         g => Installer(b1, g).RemoveAll(), g => Installer(b2, g).RemoveAll(), g => Core.Installer.ForRemoval(g).RemoveAll(),
+                         g => { Installer(b2, g).Install(true, true); Installer(b2, g).Remove(true, true); },
+                     })
+            {
+                var g = Game(); var clean = Files(g);
+                Installer(b1, g).Install(true, true);
+                File.Delete(Movie(g)); File.Move(Movie(g) + ".pwru-orig", Movie(g));
+                act(g);
+                Assert.Equal(clean, Files(g));
+            }
+        }
+
+        /// <summary>Ролика в игре не было: снятие убирает наш и ничего не оставляет.</summary>
+        [Fact]
+        public void NoOriginalAtAll_OursIsRemoved()
+        {
+            var g = Game();
+            File.Delete(Movie(g));
+            var clean = Files(g);
+            using var b = Bundle();
+            Installer(b, g).Install(true, true);
+            Installer(b, g).RemoveAll();
+            Assert.Equal(clean, Files(g));
+        }
+
         /// <summary>1.0.8 сначала сносила прежний слой, потом распаковывала новый: обрыв оставлял половину модов.</summary>
         [Fact]
         public void HalfLayerFrom108_IsUpdateAndGetsFixed()
