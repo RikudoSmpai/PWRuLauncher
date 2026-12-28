@@ -22,9 +22,7 @@ namespace PWRuLauncher
                 using var payload = Payload.TryOpen(exe, payloadPath) ?? throw new Exception("no payload");
                 var inst = new Installer(payload, game);
                 var progress = new Progress<InstallProgress>(_ => { });
-                inst.InstallIntroAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
-                inst.InstallTextAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
-                inst.InstallVoiceAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
+                inst.InstallAsync(true, true, progress, CancellationToken.None).GetAwaiter().GetResult();
                 var st = inst.Inspect();
                 File.WriteAllText(logPath, $"install-only v{payload.Manifest.Version}: voice={st.VoiceInstalled} text={st.TextInstalled} intro={st.IntroInstalled}\nRESULT OK\n");
                 return 0;
@@ -180,8 +178,7 @@ namespace PWRuLauncher
                 long origSize = File.Exists(moviePath) ? new FileInfo(moviePath).Length : -1;
 
                 // интро — базовый слой: ставится вместе с любым компонентом, снимается когда сняты оба
-                inst.InstallIntroAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
-                inst.InstallTextAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
+                inst.InstallAsync(false, true, progress, CancellationToken.None).GetAwaiter().GetResult();
                 Check(new FileInfo(Path.Combine(game.ModsDir, Installer.SubsPak)).Length == m.SubsSize, "subs pak size");
                 Check(File.Exists(Path.Combine(game.Win64Dir, "dwmapi.dll")) && File.Exists(Path.Combine(game.Win64Dir, "UE4SS.dll")), "UE4SS dlls");
                 Check(Directory.Exists(Path.Combine(game.Win64Dir, "Mods", "PWTextRU")) && !Directory.Exists(Path.Combine(game.Win64Dir, "Mods", "PWBadge")), "lua mods (no PWBadge)");
@@ -193,22 +190,23 @@ namespace PWRuLauncher
                 var st1 = inst.Inspect();
                 Check(st1.TextInstalled && !st1.VoiceInstalled && st1.IntroInstalled, "inspect after text: text=on voice=off intro=on");
 
-                inst.InstallVoiceAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
+                inst.InstallAsync(true, false, progress, CancellationToken.None).GetAwaiter().GetResult();
                 Check(new FileInfo(Path.Combine(game.ModsDir, Installer.VoicePak)).Length == m.VoiceSize, "voice pak size");
                 var st2 = inst.Inspect();
                 Check(st2.TextInstalled && st2.VoiceInstalled, "inspect after voice: both on");
 
                 // повторная установка интро поверх (как «обновление»): бэкап не должен затереться
-                inst.InstallIntroAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
+                File.WriteAllText(Path.Combine(game.MoviesDir, Installer.MoviesMarker), "1\nHumbleIntro_PW.mp4\n");
+                inst.InstallAsync(false, false, progress, CancellationToken.None).GetAwaiter().GetResult();
+                Check(inst.Inspect().IntroInstalled, "outdated intro reinstalled");
                 Check(new FileInfo(moviePath + Installer.MovieBackupSuffix).Length == origSize, "reinstall keeps original backup");
 
-                inst.RemoveVoiceAsync().GetAwaiter().GetResult();
+                inst.RemoveAsync(true, false, progress).GetAwaiter().GetResult();
                 Check(!File.Exists(Path.Combine(game.ModsDir, Installer.VoicePak)), "voice removed");
                 Check(inst.Inspect().IntroInstalled && File.Exists(moviePath + Installer.MovieBackupSuffix), "intro stays while text is on");
-                inst.RemoveTextAsync().GetAwaiter().GetResult();
+                inst.RemoveAsync(false, true, progress).GetAwaiter().GetResult();
                 Check(!File.Exists(Path.Combine(game.ModsDir, Installer.SubsPak)), "subs removed");
                 Check(!File.Exists(Path.Combine(game.Win64Dir, "dwmapi.dll")) && !Directory.Exists(Path.Combine(game.Win64Dir, "Mods")), "UE4SS removed");
-                inst.RemoveIntroAsync().GetAwaiter().GetResult();
                 Check(File.Exists(moviePath) && new FileInfo(moviePath).Length == origSize && !File.Exists(moviePath + Installer.MovieBackupSuffix), "intro restored, backup gone");
                 Check(!File.Exists(Path.Combine(game.MoviesDir, Installer.MoviesMarker)), "movies marker gone");
                 var st3 = inst.Inspect();
@@ -216,9 +214,7 @@ namespace PWRuLauncher
 
                 // «Удалить всё»: поставить всё, изобразить запуск игры (лог UE4SS), снять одним вызовом —
                 // папка игры такая же, как до установки (имена и размеры всех файлов), чужие моды на месте
-                inst.InstallIntroAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
-                inst.InstallTextAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
-                inst.InstallVoiceAsync(progress, CancellationToken.None).GetAwaiter().GetResult();
+                inst.InstallAsync(true, true, progress, CancellationToken.None).GetAwaiter().GetResult();
                 File.WriteAllText(Path.Combine(game.Win64Dir, Installer.Ue4ssLog), "selftest: log of a game run\n");
                 Check(inst.Inspect().Any, "remove-all: everything installed first");
                 inst.RemoveAllAsync().GetAwaiter().GetResult();

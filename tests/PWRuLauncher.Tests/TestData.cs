@@ -13,7 +13,13 @@ namespace PWRuLauncher.Tests
     internal static class TestData
     {
         [ModuleInitializer]
-        internal static void Init() => AppData.Root = Path.Combine(TestDir.New(), "appdata");
+        internal static void Init()
+        {
+            AppData.Root = Path.Combine(TestDir.New(), "appdata");
+            BusyFile.WaitMs = BusyMs;                                             // тесты с занятым файлом не ждут настоящие 12 секунд
+            Installer.GameRunning = () => false;                                  // настоящая игра может быть запущена, тестам всё равно
+        }
+        internal const int BusyMs = 600;
     }
 
     internal static class TestDir

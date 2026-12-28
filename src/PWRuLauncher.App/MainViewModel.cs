@@ -19,7 +19,6 @@ namespace PWRuLauncher
         private readonly Payload? _payload;
         private GameInstall? _game;
         private Installer? _installer;
-        private CancellationTokenSource? _cts;
         private bool _suppressToggles;
 
         private readonly string _exePath;
@@ -95,7 +94,7 @@ namespace PWRuLauncher
         // «Удалить всё» в «О программе» (Маргулан и игрок в Steam, 17.11): перевод из игры, логи и сам лаунчер.
         // Первый клик — объяснение и «Да, удалить всё», второй — удаление.
         private int _uninstallStage;          // 0 — кнопка, 1 — ждёт подтверждения, 2 — удаляет
-        private bool _demo;
+        private bool _demo, _torn;            // показ: ничего не трогаем; состояние «оборвана»
         private string _uninstallStatus = "";
         public string UninstallStatus { get => _uninstallStatus; private set => Set(ref _uninstallStatus, value); }
         public string UninstallLabel => _uninstallStage == 1 ? "Да, удалить всё" : _uninstallStage == 2 ? "Удаляю…" : "Удалить всё";
@@ -121,8 +120,10 @@ namespace PWRuLauncher
 
         // компоненты
         private bool _voiceOn = true, _textOn = true;
-        public bool VoiceOn { get => _voiceOn; set { if (Set(ref _voiceOn, value)) OnToggle(Component.Voice, value); } }
-        public bool TextOn { get => _textOn; set { if (Set(ref _textOn, value)) OnToggle(Component.Text, value); } }
+        public bool VoiceOn { get => _voiceOn; set { if (Locked(nameof(VoiceOn))) return; if (Set(ref _voiceOn, value)) OnToggle(Component.Voice, value); } }
+        public bool TextOn { get => _textOn; set { if (Locked(nameof(TextOn))) return; if (Set(ref _textOn, value)) OnToggle(Component.Text, value); } }
+        /// <summary>Идёт запись: тумблер остаётся как был.</summary>
+        private bool Locked(string toggle) { if (!TogglesEnabled && !_suppressToggles) { Raise(toggle); return true; } return false; }
         public bool TogglesEnabled => IsInstall || IsReady || IsUpdate;
 
         private string _voiceStatus = "", _textStatus = "";
@@ -134,6 +135,13 @@ namespace PWRuLauncher
         public string ComponentsSummary { get => _componentsSummary; private set => Set(ref _componentsSummary, value); }
         private string _componentsHint = "";
         public string ComponentsHint { get => _componentsHint; private set => Set(ref _componentsHint, value); }
+
+        private string _note = "";
+        /// <summary>Заметная строка под кнопкой: что не вышло и что делать. Пока она видна, компоненты свёрнуты — места на всё нет.</summary>
+        public string Note { get => _note; private set { if (Set(ref _note, value)) { Raise(nameof(NoteVisible)); Raise(nameof(ComponentsVisible)); } } }
+        public bool NoteVisible => Note.Length > 0 && !IsError;
+        public bool ComponentsVisible => !IsError && !NoteVisible;
+        public void DismissNote() => Note = "";
 
         private bool _componentsOpen;
         public bool ComponentsOpen { get => _componentsOpen; set => Set(ref _componentsOpen, value); }
@@ -196,6 +204,7 @@ namespace PWRuLauncher
             _suppressToggles = false;
             RaiseSelectionFlags();
             UpdateComponentTexts();
+            Note = "";
         }
 
         private void UpdateComponentTexts()
@@ -211,11 +220,14 @@ namespace PWRuLauncher
                                    : "Ничего не выбрано — игра запустится в оригинале.";
                     break;
                 case Phase.Installing:
+                {
+                    var now = _installer?.Inspect();
                     ComponentsSummary = "Выбранные компоненты";
-                    VoiceStatus = VoiceOn ? "Копируется" : "Пропущено";
-                    TextStatus = TextOn ? "Копируется" : "Пропущено";
-                    ComponentsHint = "Копирование с диска. Дождитесь завершения.";
+                    VoiceStatus = _voiceWork ?? (now?.VoicePresent ?? false ? "Установлено" : "Не установлено");
+                    TextStatus = _textWork ?? (now?.TextOurs ?? false ? "Установлено" : "Не установлено");
+                    ComponentsHint = _workHint;
                     break;
+                }
                 case Phase.Ready:
                     ComponentsSummary = "Установленные компоненты";
                     VoiceStatus = VoiceOn ? "Установлено" : "Не установлено";
@@ -227,8 +239,10 @@ namespace PWRuLauncher
                     var st = _installer?.Inspect();
                     ComponentsSummary = "Установленные компоненты";
                     VoiceStatus = !VoiceOn ? "Не установлено" : (st?.VoiceOutdated ?? false) ? "Есть новая версия" : "Установлено";
-                    TextStatus = !TextOn ? "Не установлено" : (st?.TextOutdated ?? false) ? "Есть новая версия" : "Установлено";
-                    ComponentsHint = "Вышла новая версия локализации — обновить установленное.";
+                    TextStatus = !TextOn ? "Не установлено" : (st?.TextTorn ?? false) ? "Не закончено" : (st?.TextOutdated ?? false) ? "Есть новая версия" : "Установлено";
+                    ComponentsHint = _torn || (st?.Interrupted ?? false)
+                        ? "Прошлая установка не закончилась. «Обновить» поставит всё заново."
+                        : "Вышла новая версия локализации — обновить установленное.";
                     break;
                 }
                 default:
@@ -244,103 +258,74 @@ namespace PWRuLauncher
             if (PlayMode)
             {
                 try { GameLauncher.Launch(_game!); }
-                catch (Exception ex) { ComponentsHint = "Не удалось запустить игру: " + ex.Message; }
+                catch (Exception ex) { Note = "Не удалось запустить игру: " + ex.Message; }
                 return;
             }
-            if (_installer == null) return;
+            if (_installer == null || !(IsInstall || IsUpdate)) return;
+            bool voice = VoiceOn, text = TextOn;
             if (IsUpdate)
             {
                 var st = _installer.Inspect();
-                await RunInstallAsync(VoiceOn && st.VoiceOutdated, TextOn && st.TextOutdated);
-                return;
+                voice &= st.VoiceOutdated; text &= st.TextOutdated;
             }
-            if (!IsInstall) return;
-            await RunInstallAsync(VoiceOn, TextOn);
+            await InstallAsync(voice, text);
         }
 
-        /// <summary>Установка выбранного: озвучка и текст по очереди, общий прогресс по байтам.</summary>
-        private async Task RunInstallAsync(bool voice, bool text)
+        private Task<bool> InstallAsync(bool voice, bool text)
         {
-            if (_installer == null || _payload == null) return;
-            _cts = new CancellationTokenSource();
+            SetWork(voice ? "Копируется" : null, text ? "Копируется" : null, "Копирование с диска. Дождитесь завершения.");
+            return WriteAsync("Копирование с диска", "Подготовка…", p => _installer!.InstallAsync(voice, text, p, CancellationToken.None));
+        }
+
+        /// <summary>Любая запись в игру: полоса вместо кнопки, ошибка — заметной строкой под ней. false — не вышло.</summary>
+        private async Task<bool> WriteAsync(string source, string status, Func<IProgress<InstallProgress>, Task> write)
+        {
+            Note = "";
+            ProgressSource = source; ProgressStatus = status; ProgressFraction = 0;
             Phase = Phase.Installing;
             UpdateComponentTexts();
-            ProgressFraction = 0; ProgressStatus = "Подготовка…";
-            long voiceBytes = voice ? _payload.TotalBytes("voice/") : 0;
-            long textBytes = text ? _payload.TotalBytes("text/") : 0;
-            long total = Math.Max(1, voiceBytes + textBytes);
+            string error = "";
             try
             {
-                if (voice)
-                {
-                    var p = new Progress<InstallProgress>(x => { ProgressStatus = x.Status; ProgressFraction = x.Fraction * voiceBytes / total; });
-                    await _installer.InstallVoiceAsync(p, _cts.Token);
-                    VoiceStatus = "Установлено";
-                }
-                if (text)
-                {
-                    var p = new Progress<InstallProgress>(x => { ProgressStatus = x.Status; ProgressFraction = (voiceBytes + x.Fraction * textBytes) / total; });
-                    await _installer.InstallTextAsync(p, _cts.Token);
-                    TextStatus = "Установлено";
-                }
-                await EnsureIntroAsync();
-                ProgressFraction = 1; ProgressStatus = "Готово";
+                await write(new Progress<InstallProgress>(Moved));
+                Moved(new InstallProgress("Готово", 1));
                 await Task.Delay(350);
             }
-            catch (OperationCanceledException) { }
-            catch (Exception ex)
-            {
-                ErrorDetail = ex.Message;
-            }
-            _cts = null;
-            Refresh();
-            if (!string.IsNullOrEmpty(ErrorDetail) && Phase != Phase.Error)
-            {
-                ComponentsHint = ErrorDetail;   // ошибка копирования показывается под компонентами, окно остаётся рабочим
-                ErrorDetail = "";
-            }
+            catch (Exception ex) { error = ex.Message; }
+            Refresh(keepToggles: true);
+            Note = error;
+            return error.Length == 0;
         }
 
-        /// <summary>Интро VGS — базовый слой: стоит, пока установлен хоть один компонент, снимается когда сняты оба.</summary>
-        private async Task EnsureIntroAsync()
+        /// <summary>Запись или закачка продвинулась.</summary>
+        private void Moved(InstallProgress x)
         {
-            if (_installer == null) return;
-            var st = _installer.Inspect();
-            bool want = st.VoiceInstalled || st.TextInstalled;
-            if (want && !st.IntroInstalled)
-            {
-                var p = new Progress<InstallProgress>(x => { ProgressStatus = x.Status; });
-                await _installer.InstallIntroAsync(p, _cts?.Token ?? CancellationToken.None);
-            }
-            else if (!want && st.IntroInstalled)
-            {
-                await _installer.RemoveIntroAsync();
-            }
+            ProgressStatus = x.Status;
+            if (!double.IsNaN(x.Fraction)) ProgressFraction = x.Fraction;
         }
+
+        // что сейчас происходит с компонентами: null — его не трогаем
+        private string? _voiceWork, _textWork;
+        private string _workHint = "";
+        private void SetWork(string? voice, string? text, string hint) { _voiceWork = voice; _textWork = text; _workHint = hint; }
 
         /// <summary>Тумблер после установки = действие: выключил — вернул оригинал, включил — поставил с диска.</summary>
         private async void OnToggle(Component c, bool on)
         {
             RaiseSelectionFlags();
             if (_suppressToggles) return;
+            Note = "";
             if (IsInstall) { UpdateComponentTexts(); return; }
-            if (!(IsReady || IsUpdate) || _installer == null) return;
-            if (on)
-            {
-                await RunInstallAsync(c == Component.Voice, c == Component.Text);
-                return;
-            }
-            bool introLeft;
-            try
-            {
-                if (c == Component.Voice) await _installer.RemoveVoiceAsync(); else await _installer.RemoveTextAsync();
-                await EnsureIntroAsync();
-                introLeft = _installer.Inspect().IntroInstalled;
-            }
-            catch (Exception ex) { ComponentsHint = ex.Message; return; }
-            Refresh(keepToggles: true);
-            // интро стоит, пока включён хоть один компонент (EnsureIntroAsync); «интро возвращено» — только когда его правда сняли
-            ComponentsHint = c == Component.Voice
+            if (_installer == null) return;
+            bool voice = c == Component.Voice;
+            if (on) { await InstallAsync(voice, !voice); return; }
+
+            SetWork(voice ? "Удаляется" : null, voice ? null : "Удаляется", "Возвращаю оригинальные файлы. Дождитесь завершения.");
+            var inst = _installer;
+            if (!await WriteAsync("Возврат к оригиналу", voice ? "Убираю озвучку…" : "Убираю субтитры…", p => inst.RemoveAsync(voice, !voice, p))) return;
+            // интро стоит, пока включён хоть один компонент; «интро возвращено» — только когда его правда сняли
+            bool introLeft = inst.Inspect().IntroPresent;
+            ComponentsHint = voice
                 ? (introLeft ? "Озвучка удалена, в игре оригинальные голоса." : "Озвучка удалена, в игре оригинальные голоса и интро.")
                 : (introLeft ? "Субтитры и интерфейс удалены. Интро уйдёт вместе с озвучкой." : "Субтитры и интерфейс удалены, интро возвращено.");
         }
@@ -379,7 +364,29 @@ namespace PWRuLauncher
                 case "installing":
                     Phase = Phase.Installing; _voiceOn = true; _textOn = true;
                     ProgressStatus = "Распаковываю озвучку…"; ProgressFraction = 0.67;
+                    SetWork("Копируется", "Копируется", "Копирование с диска. Дождитесь завершения.");
                     ComponentsOpen = true;
+                    break;
+                case "removing":
+                    Phase = Phase.Installing; _voiceOn = false; _textOn = true;
+                    ProgressStatus = "Убираю озвучку…"; ProgressFraction = 0; ProgressSource = "Возврат к оригиналу";
+                    SetWork("Удаляется", "Установлено", "Возвращаю оригинальные файлы. Дождитесь завершения.");
+                    ComponentsOpen = true;
+                    break;
+                case "waiting":
+                    Phase = Phase.Installing; _voiceOn = true; _textOn = true;
+                    ProgressStatus = "Жду: занят " + Installer.VoicePak; ProgressFraction = 1;
+                    SetWork("Копируется", "Копируется", "Копирование с диска. Дождитесь завершения.");
+                    ComponentsOpen = true;
+                    break;
+                case "noroom":
+                    Phase = Phase.Update; _voiceOn = true; _textOn = true; ComponentsOpen = true;
+                    Note = "Мало места на диске D: нужно 165 МБ, свободно 40 МБ, не хватает 125 МБ. Установленный перевод остался на месте.";
+                    break;
+                case "noaccess":
+                    Phase = Phase.Install; _voiceOn = true; _textOn = true; ComponentsOpen = true;
+                    Note = "Нет доступа к файлам игры. Закройте игру и повторите. Не поможет — запустите лаунчер от имени администратора. " +
+                           "(Отказано в доступе по пути \"D:\\Games\\Project Wingman\\ProjectWingman\\Binaries\\Win64\\PWRU_new\".)";
                     break;
                 case "downloading":
                     Phase = Phase.Installing; _voiceOn = true; _textOn = true;
@@ -404,6 +411,10 @@ namespace PWRuLauncher
                 case "about-latest":
                     Phase = Phase.Ready; _voiceOn = true; _textOn = true; AboutOpen = true;
                     UpdateStatus = "У вас последняя версия (" + Updates.CurrentVersion + ").";
+                    break;
+                case "interrupted":
+                    _torn = true;
+                    Phase = Phase.Update; _voiceOn = true; _textOn = true; ComponentsOpen = true;
                     break;
                 case "update":
                     Phase = Phase.Update; _voiceOn = true; _textOn = true; ComponentsOpen = true;
@@ -432,7 +443,8 @@ namespace PWRuLauncher
             foreach (var n in new[] { nameof(IsInstall), nameof(IsInstalling), nameof(IsReady), nameof(IsUpdate), nameof(IsError),
                                       nameof(PrimaryEnabled), nameof(PrimaryLabel), nameof(TogglesEnabled),
                                       nameof(StatusesVisible), nameof(BrowseEnabled), nameof(UpdateActionEnabled), nameof(UninstallEnabled),
-                                      nameof(NothingSelected), nameof(PlayMode), nameof(ShowPlayIcon), nameof(ShowInstallIcon) })
+                                      nameof(NothingSelected), nameof(PlayMode), nameof(ShowPlayIcon), nameof(ShowInstallIcon),
+                                      nameof(NoteVisible), nameof(ComponentsVisible) })
                 Raise(n);
         }
 

@@ -99,6 +99,7 @@ namespace PWRuLauncher
         private void AboutClose_Click(object? sender, RoutedEventArgs e) => _vm.AboutOpen = false;
         private void Repo_Click(object? sender, RoutedEventArgs e) => OpenUrl(_vm.RepoUrl);
         private void Releases_Click(object? sender, RoutedEventArgs e) => OpenUrl(_vm.ReleasesUrl);
+        private void NoteClose_Click(object? sender, RoutedEventArgs e) => _vm.DismissNote();
         private void Cancel_Click(object? sender, RoutedEventArgs e) => _vm.CancelDownload();
         private async void UpdateAction_Click(object? sender, RoutedEventArgs e) => await _vm.UpdateActionAsync();
         private async void Uninstall_Click(object? sender, RoutedEventArgs e) => await _vm.UninstallAsync();
