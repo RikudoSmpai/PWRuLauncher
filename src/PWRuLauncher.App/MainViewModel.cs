@@ -40,8 +40,11 @@ namespace PWRuLauncher
             Version = _payload != null ? "v" + _payload.Manifest.Version : "dev";
             UpdateStatus = "Версия " + Updates.CurrentVersion + ". Обновления не проверялись.";
             if (autoCheckUpdates) _ = CheckUpdatesAsync(silent: true);
-            _ = FindGameAsync(gameOverride, exeDir, keepDisk);
+            Work = FindGameAsync(gameOverride, exeDir, keepDisk);
         }
+
+        /// <summary>Начатое окном само: поиск игры, действие тумблера. Тесты ждут конца.</summary>
+        internal Task Work { get; private set; }
 
         /// <summary>Поиск игры ходит по всем дискам, а спящий диск раскручивается секундами. Поэтому он в фоне: обычно успевает
         /// раньше, чем появится окно, а не успел — окно открыто и говорит «Ищу игру…». Путь, указанный за это время руками, главнее.</summary>
@@ -156,8 +159,8 @@ namespace PWRuLauncher
 
         // компоненты
         private bool _voiceOn = true, _textOn = true;
-        public bool VoiceOn { get => _voiceOn; set { if (Locked(nameof(VoiceOn))) return; if (Set(ref _voiceOn, value)) OnToggle(Component.Voice, value); } }
-        public bool TextOn { get => _textOn; set { if (Locked(nameof(TextOn))) return; if (Set(ref _textOn, value)) OnToggle(Component.Text, value); } }
+        public bool VoiceOn { get => _voiceOn; set { if (Locked(nameof(VoiceOn))) return; if (Set(ref _voiceOn, value)) Work = OnToggleAsync(Component.Voice, value); } }
+        public bool TextOn { get => _textOn; set { if (Locked(nameof(TextOn))) return; if (Set(ref _textOn, value)) Work = OnToggleAsync(Component.Text, value); } }
         /// <summary>Идёт запись: тумблер остаётся как был.</summary>
         private bool Locked(string toggle) { if (!TogglesEnabled && !_suppressToggles) { Raise(toggle); return true; } return false; }
         public bool TogglesEnabled => IsInstall || IsReady || IsUpdate;
@@ -364,7 +367,7 @@ namespace PWRuLauncher
         private void SetWork(string? voice, string? text, string hint) { _voiceWork = voice; _textWork = text; _workHint = hint; }
 
         /// <summary>Тумблер после установки = действие: выключил — вернул оригинал, включил — поставил с диска.</summary>
-        private async void OnToggle(Component c, bool on)
+        private async Task OnToggleAsync(Component c, bool on)
         {
             RaiseSelectionFlags();
             if (_suppressToggles) return;

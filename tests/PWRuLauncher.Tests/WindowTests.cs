@@ -22,7 +22,7 @@ namespace PWRuLauncher.Tests
             return vm;
         }
 
-        private static Task Idle(MainViewModel vm) => Until(() => !vm.IsBusy, "окно освободилось");
+        private static Task Idle(MainViewModel vm) => Until(() => vm.Work.IsCompleted && !vm.IsBusy, "окно освободилось");
 
         /// <summary>Дождаться. На сервере сборки всё медленнее, чем дома, поэтому срок с запасом, а ошибка говорит, чего ждали.</summary>
         private static async Task Until(Func<bool> yes, string what)
@@ -111,11 +111,12 @@ namespace PWRuLauncher.Tests
                 var vm = await Open(g, 2);
                 if (!vm.VoiceOn) { vm.VoiceOn = true; await Idle(vm); }           // прошлый круг снял озвучку
                 Assert.True(vm.MayClose() && vm.PathEnabled && !vm.NoteVisible);
+                Task run = Task.CompletedTask;
                 using (Hold(g, Core.Installer.VoicePak))
                 {
-                    if (what == "обновить") _ = vm.PrimaryAsync();
+                    if (what == "обновить") run = vm.PrimaryAsync();
                     else if (what == "тумблер") vm.VoiceOn = false;
-                    else { await vm.UninstallAsync(); _ = vm.UninstallAsync(); }
+                    else { await vm.UninstallAsync(); run = vm.UninstallAsync(); }
                     Assert.True(vm.IsInstalling && !vm.PathEnabled && !vm.BrowseEnabled && !vm.TogglesEnabled && !vm.PrimaryEnabled);
                     Assert.False(vm.UninstallEnabled || vm.UpdateActionEnabled);
                     await Until(() => vm.ProgressStatus.StartsWith("Жду"), "файл занят, окно ждёт");
@@ -128,7 +129,7 @@ namespace PWRuLauncher.Tests
                     bool text = vm.TextOn; vm.TextOn = !text;                     // второй тумблер
                     Assert.Equal(text, vm.TextOn);
                 }
-                await Idle(vm);
+                await run; await Idle(vm);
                 if (what == "удалить")
                 {
                     Assert.True(vm.AboutOpen && vm.IsInstall && vm.UninstallEnabled && vm.MayClose());
@@ -256,12 +257,14 @@ namespace PWRuLauncher.Tests
         {
             GameInstall auto = Game(), hand = Game();
             var awake = new ManualResetEventSlim();
-            GameMemory.AutoDetect = _ => { awake.Wait(); return auto; };
+            int searching = 0;
+            GameMemory.AutoDetect = _ => { Interlocked.Increment(ref searching); awake.Wait(); return auto; };
             var was = MainViewModel.SearchWaitMs; MainViewModel.SearchWaitMs = 50;
             try
             {
                 var vm = new MainViewModel("нет.exe", BundleFile(), null, false);
                 var other = new MainViewModel("нет.exe", BundleFile(), null, false);
+                await Until(() => Volatile.Read(ref searching) == 2, "оба окна ищут");       // дальше запомненную папку уже не читают
                 Assert.True(vm.IsSearching && vm.IsBusy && vm.MayClose() && vm.PathEnabled && vm.BrowseEnabled);
                 vm.GamePath = "недописанный путь";                                // поиску не мешает
                 Assert.False(vm.PrimaryEnabled || vm.TogglesEnabled || vm.UpdateActionEnabled || vm.UninstallEnabled || vm.ComponentsVisible);
@@ -270,7 +273,7 @@ namespace PWRuLauncher.Tests
                 awake.Set();
                 await Idle(vm);
                 Assert.Equal((true, auto.Root), (vm.IsInstall, vm.GamePath));
-                await Task.Delay(300);
+                await other.Work;
                 Assert.Equal(hand.Root, other.GamePath);
             }
             finally
@@ -331,7 +334,8 @@ namespace PWRuLauncher.Tests
             Assert.True(vm.UpdateDot && vm.AboutOpen && !vm.CancelVisible);
 
             var run = vm.UpdateActionAsync();
-            await Until(() => vm.ProgressFraction > .1, "загрузка пошла");
+            // не по полосе: на медленной машине всё присланное читается одним махом, и полоса не успевает сдвинуться
+            await Until(() => UpdateTests.Staged.Length > 0, "загрузка пошла");
             Assert.True(vm.CancelVisible && vm.IsInstalling && !vm.AboutOpen);
             Assert.True(vm.MayClose());                                           // закачку бросить можно
             vm.CancelDownload();
